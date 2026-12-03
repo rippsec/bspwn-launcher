@@ -10,12 +10,14 @@ JAR=$SDK/platforms/android-35/android.jar
 
 rm -rf build
 mkdir -p build/classes build/test build/dex
-javac -d build/test src/dev/bspwn/launcher/Pins.java test/PinsTest.java
+javac -encoding UTF-8 -d build/test src/dev/bspwn/launcher/{Pins,Sort,Format}.java test/*.java
 java -cp build/test dev.bspwn.launcher.PinsTest
+java -cp build/test dev.bspwn.launcher.SortTest
+java -cp build/test dev.bspwn.launcher.FormatTest
 
 "$BT/aapt2" compile --dir res -o build/res.zip
 "$BT/aapt2" link -I "$JAR" --manifest AndroidManifest.xml -A assets -o build/unaligned.apk build/res.zip
-javac -source 8 -target 8 -Xlint:-options -classpath "$JAR:$BT/core-lambda-stubs.jar" -d build/classes src/dev/bspwn/launcher/*.java
+javac -encoding UTF-8 -source 8 -target 8 -Xlint:-options -classpath "$JAR:$BT/core-lambda-stubs.jar" -d build/classes src/dev/bspwn/launcher/*.java
 "$BT/d8" --release --min-api 21 --lib "$JAR" --output build/dex $(find build/classes -name '*.class')
 (cd build/dex && zip -q ../unaligned.apk classes.dex)
 "$BT/zipalign" -f 4 build/unaligned.apk build/launcher.apk
@@ -26,4 +28,8 @@ javac -source 8 -target 8 -Xlint:-options -classpath "$JAR:$BT/core-lambda-stubs
 "$BT/apksigner" verify build/launcher.apk
 ls -lh build/launcher.apk
 
-if [[ ${1:-} == install ]]; then adb install -r build/launcher.apk; fi
+if [[ ${1:-} == install ]]; then
+    adb install --no-incremental -r build/launcher.apk
+    # some phones drop the default home app on update
+    adb shell cmd package set-home-activity dev.bspwn.launcher/.Main
+fi

@@ -16,10 +16,12 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -31,13 +33,12 @@ import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.PopupMenu;
 import android.widget.TextClock;
 import android.widget.TextView;
 import android.widget.Toast;
-import java.text.Collator;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
@@ -45,9 +46,17 @@ public final class Main extends Activity {
     private static final int BG = 0xff111214, FG = 0xffe6e3dd, DIM = 0xff808080,
             LINE = 0xff55575e, PRESS = 0xff22242a;
 
-    private static final class App {
+    private final class App implements Sort.Item {
         final String label, id;
-        App(String label, String id) { this.label = label; this.id = id; }
+        final long installed;
+        App(String label, String id, long installed) {
+            this.label = label;
+            this.id = id;
+            this.installed = installed;
+        }
+        @Override public String label() { return label; }
+        @Override public long installed() { return installed; }
+        @Override public int launches() { return counts.getInt(id, 0); }
     }
 
     private final List<App> apps = new ArrayList<>();
@@ -55,6 +64,11 @@ public final class Main extends Activity {
     private Typeface mono;
     private SharedPreferences prefs;
     private Pins pins;
+    private SharedPreferences counts;
+    private Sort sort;
+    private TextView sortButton;
+    private MediaBar media;
+    private StatusRow status;
     private Pager pager;
     private LinearLayout pinned;
     private TextView dots;
@@ -70,6 +84,8 @@ public final class Main extends Activity {
         super.onCreate(state);
         mono = Typeface.createFromAsset(getAssets(), "mono.ttf");
         prefs = getSharedPreferences("launcher", MODE_PRIVATE);
+        counts = getSharedPreferences("launches", MODE_PRIVATE);
+        sort = Sort.valueOf(prefs.getString("sort", Sort.NAME_AZ.name()));
 
         LinearLayout root = column();
         root.setBackgroundColor(BG);
@@ -94,6 +110,7 @@ public final class Main extends Activity {
         f.addAction(Intent.ACTION_PACKAGE_CHANGED);
         f.addDataScheme("package");
         registerReceiver(packages, f);
+        showCached();
         loadApps();
     }
 
@@ -109,8 +126,16 @@ public final class Main extends Activity {
         resetDrawer();
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        status.start();
+        media.start();
+    }
+
     @Override protected void onStop() {
         super.onStop();
+        status.stop();
+        media.stop();
         pager.show(0, false);
         resetDrawer();
     }
@@ -123,10 +148,18 @@ public final class Main extends Activity {
     private View homePage() {
         LinearLayout page = column();
         page.setPadding(dp(32), 0, dp(32), 0);
-        page.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 2));
+        page.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
         page.addView(clock("HH:mm", "h:mm", 56, FG));
         page.addView(clock("EEE, MMM d", "EEE, MMM d", 16, DIM));
-        page.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 3));
+        status = new StatusRow(this, mono, DIM);
+        LinearLayout.LayoutParams under = new LinearLayout.LayoutParams(-1, -2);
+        under.topMargin = dp(12);
+        page.addView(status, under);
+        media = new MediaBar(this, mono, FG, DIM, LINE);
+        LinearLayout.LayoutParams below = new LinearLayout.LayoutParams(-1, -2);
+        below.topMargin = dp(12);
+        page.addView(media, below);
+        page.addView(new View(this), new LinearLayout.LayoutParams(-1, dp(32)));
         pinned = column();
         pinned.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
         GradientDrawable divider = new GradientDrawable();
@@ -138,7 +171,7 @@ public final class Main extends Activity {
         pinned.setBackground(box);
         pinned.setPadding(dp(1), dp(1), dp(1), dp(1));
         page.addView(pinned);
-        page.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 2));
+        page.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
         return page;
     }
 
@@ -163,7 +196,18 @@ public final class Main extends Activity {
             if (!shown.isEmpty()) launch(shown.get(0));
             return true;
         });
-        page.addView(search);
+        sortButton = text("", 16, DIM);
+        sortButton.setGravity(Gravity.CENTER);
+        sortButton.setMinWidth(dp(72));
+        sortButton.setPadding(dp(12), 0, dp(24), 0);
+        sortButton.setBackground(pressable());
+        sortButton.setContentDescription("Sort apps");
+        sortButton.setOnClickListener(v -> chooseSort());
+        drawSort();
+        LinearLayout header = new LinearLayout(this);
+        header.addView(search, new LinearLayout.LayoutParams(0, -2, 1));
+        header.addView(sortButton, new LinearLayout.LayoutParams(-2, -1));
+        page.addView(header);
         View rule = new View(this);
         rule.setBackgroundColor(LINE);
         page.addView(rule, new LinearLayout.LayoutParams(-1, dp(1)));
@@ -198,8 +242,30 @@ public final class Main extends Activity {
         return page;
     }
 
+    /** The list from last time, so a cold start is not empty while labels are read. */
+    private void showCached() {
+        for (String line : getSharedPreferences("cache", MODE_PRIVATE).getString("apps", "").split("\n")) {
+            String[] part = line.split("\t", 3);
+            if (part.length == 3) apps.add(new App(part[2], part[0], Long.parseLong(part[1])));
+        }
+        if (apps.isEmpty() || !prefs.contains("pins")) return;
+        pins = new Pins(prefs.getString("pins", ""));
+        drawPins();
+        filter();
+    }
+
+    private void cache() {
+        StringBuilder out = new StringBuilder();
+        for (App a : apps) {
+            out.append(a.id).append('\t').append(a.installed).append('\t')
+                    .append(a.label.replace('\n', ' ')).append('\n');
+        }
+        getSharedPreferences("cache", MODE_PRIVATE).edit().putString("apps", out.toString()).apply();
+    }
+
     /** Reading every label is slow on old phones, so it happens off the UI thread. */
     private void loadApps() {
+        long began = SystemClock.elapsedRealtime();
         new Thread(() -> {
             PackageManager pm = getPackageManager();
             Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
@@ -207,15 +273,20 @@ public final class Main extends Activity {
             for (ResolveInfo r : pm.queryIntentActivities(main, 0)) {
                 if (r.activityInfo.packageName.equals(getPackageName())) continue;
                 ComponentName name = new ComponentName(r.activityInfo.packageName, r.activityInfo.name);
-                found.add(new App(r.loadLabel(pm).toString(), name.flattenToString()));
+                long installed;
+                try {
+                    installed = pm.getPackageInfo(r.activityInfo.packageName, 0).firstInstallTime;
+                } catch (PackageManager.NameNotFoundException gone) {
+                    continue; // uninstalled while we were reading the list
+                }
+                found.add(new App(r.loadLabel(pm).toString(), name.flattenToString(), installed));
             }
-            Collator order = Collator.getInstance();
-            Collections.sort(found, new Comparator<App>() {
-                @Override public int compare(App a, App b) { return order.compare(a.label, b.label); }
-            });
             runOnUiThread(() -> {
                 apps.clear();
                 apps.addAll(found);
+                cache();
+                Log.i("bspwn", found.size() + " apps read in "
+                        + (SystemClock.elapsedRealtime() - began) + " ms");
                 if (!prefs.contains("pins")) seedPins();
                 pins = new Pins(prefs.getString("pins", ""));
                 // forget apps that were uninstalled, so their slots free up
@@ -286,7 +357,27 @@ public final class Main extends Activity {
         for (App a : apps) {
             if (q.isEmpty() || a.label.toLowerCase(Locale.getDefault()).contains(q)) shown.add(a);
         }
+        Collections.sort(shown, sort.order());
         adapter.notifyDataSetChanged();
+    }
+
+    private void chooseSort() {
+        hideKeyboard();
+        PopupMenu menu = new PopupMenu(this, sortButton);
+        for (Sort s : Sort.values()) menu.getMenu().add(0, s.ordinal(), s.ordinal(), s.title);
+        menu.setOnMenuItemClickListener(item -> {
+            sort = Sort.values()[item.getItemId()];
+            prefs.edit().putString("sort", sort.name()).apply();
+            drawSort();
+            filter();
+            list.setSelection(0);
+            return true;
+        });
+        menu.show();
+    }
+
+    private void drawSort() {
+        sortButton.setText(sort.tag + " \u2195");
     }
 
     private void drawPins() {
@@ -339,6 +430,7 @@ public final class Main extends Activity {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         try {
             startActivity(i);
+            counts.edit().putInt(app.id, app.launches() + 1).apply();
         } catch (ActivityNotFoundException | SecurityException e) {
             Toast.makeText(this, "Cannot open " + app.label + ": " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
@@ -346,7 +438,7 @@ public final class Main extends Activity {
 
     private void resetDrawer() {
         hideKeyboard();
-        search.setText("");
+        search.setText(""); // also re-sorts, so "most used" is current
         search.clearFocus();
         list.setSelection(0);
     }
