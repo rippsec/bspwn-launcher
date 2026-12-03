@@ -15,7 +15,7 @@ final class SettingsMenu {
     static final int PICK_WALLPAPER = 2;
     static final String[] MEDIA_ICONS = {"symbols", "ascii", "boxed"};
     private static final String[][] WIDGETS = {
-            {"clock", "clock"}, {"date", "date"}, {"battery", "battery"},
+            {"notifications", "notifications"}, {"clock", "clock"}, {"date", "date"}, {"battery", "battery"},
             {"weather", "weather"}, {"lamp", "lamp"}, {"media", "audio controls"}, {"dots", "page dots"},
     };
 
@@ -112,7 +112,7 @@ final class SettingsMenu {
                 apply("marks");
             });
         }
-        w.note("Marked apps move to the top.");
+        w.note("Marks stay until the app is opened.");
         w.item("< back", () -> open(main()));
         return w.show();
     }

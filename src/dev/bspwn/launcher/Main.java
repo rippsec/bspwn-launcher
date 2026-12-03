@@ -69,20 +69,37 @@ public final class Main extends Activity {
             work = !user.equals(Process.myUserHandle());
             id = component.flattenToString() + (work ? "#" + serial : "");
         }
-        int marked() {
-            if (marks.equals("off")) return 0;
-            Integer n = MediaAccess.counts.get(component.getPackageName() + "#" + serial);
+        String sender() {
+            return component.getPackageName() + "#" + serial;
+        }
+        int unread() {
+            Integer n = MediaAccess.counts.get(sender());
             return n == null ? 0 : n;
+        }
+        int marked() {
+            return marks.equals("off") ? 0 : unread();
         }
         @Override public String label() { return label; }
         @Override public long installed() { return installed; }
         @Override public int launches() { return counts.getInt(id, 0); }
     }
 
+    /** A line of an app list: an app, a note, or a heading that opens and closes. */
+    private static final class Row {
+        final App app;
+        final String text, section;
+        Row(App app, String text, String section) {
+            this.app = app;
+            this.text = text;
+            this.section = section;
+        }
+    }
+
     /** One page listing the apps of the personal or of the work profile. */
     private final class Drawer {
         final boolean work;
-        final List<App> shown = new ArrayList<>();
+        final List<Row> shown = new ArrayList<>();
+        TextView notices;
         View page;
         EditText search;
         TextView sortButton;
@@ -109,6 +126,7 @@ public final class Main extends Activity {
     private StatusRow status;
     private Pager pager;
     private LinearLayout pinned;
+    private TextView homeNotices;
     private TextView dots;
 
     private final LauncherApps.Callback packages = new LauncherApps.Callback() {
@@ -125,6 +143,7 @@ public final class Main extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         theme = new Theme(this);
+        MediaAccess.load(this);
         launcher = (LauncherApps) getSystemService(LAUNCHER_APPS_SERVICE);
         users = (UserManager) getSystemService(USER_SERVICE);
         marks = theme.prefs.getString("marks", Marks.STYLES[0]);
@@ -262,6 +281,15 @@ public final class Main extends Activity {
     private View homePage() {
         LinearLayout page = column();
         page.setPadding(dp(32), 0, dp(32), 0);
+        homeNotices = null;
+        if (theme.on("notifications")) {
+            homeNotices = text("", 15, theme.dim);
+            homeNotices.setGravity(Gravity.CENTER);
+            homeNotices.setMinHeight(dp(48));
+            homeNotices.setBackground(theme.pressable());
+            homeNotices.setOnClickListener(v -> showNotices());
+            page.addView(homeNotices);
+        }
         page.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
         if (theme.on("clock")) page.addView(clock("HH:mm", "h:mm", 56, theme.fg));
         if (theme.on("date")) page.addView(clock("EEE, MMM d", "EEE, MMM d", 16, theme.dim));
@@ -314,7 +342,12 @@ public final class Main extends Activity {
             @Override public void afterTextChanged(Editable s) { filter(drawer); }
         });
         search.setOnEditorActionListener((v, action, event) -> {
-            if (!drawer.shown.isEmpty()) launch(drawer.shown.get(0));
+            for (Row r : drawer.shown) {
+                if (r.app != null) {
+                    launch(r.app);
+                    break;
+                }
+            }
             return true;
         });
         TextView sortButton = text("", 16, theme.dim);
@@ -344,16 +377,34 @@ public final class Main extends Activity {
         rule.setBackgroundColor(theme.line);
         page.addView(rule, new LinearLayout.LayoutParams(-1, dp(1)));
 
-        List<App> shown = drawer.shown;
+        // stays put above the list, whatever the order or the scroll position
+        TextView notices = row();
+        notices.setBackground(theme.pressable());
+        notices.setOnClickListener(v -> toggle("notifications"));
+        drawer.notices = notices;
+        page.addView(notices);
+        View under = new View(this);
+        under.setBackgroundColor(theme.line);
+        page.addView(under, new LinearLayout.LayoutParams(-1, dp(1)));
+
+        List<Row> shown = drawer.shown;
         BaseAdapter adapter = new BaseAdapter() {
             @Override public int getCount() { return shown.size(); }
             @Override public Object getItem(int i) { return shown.get(i); }
             @Override public long getItemId(int i) { return i; }
             @Override public View getView(int i, View old, ViewGroup parent) {
-                TextView row = old != null ? (TextView) old : row();
-                row.setText(marked(shown.get(i)));
-                icon(row, shown.get(i));
-                return row;
+                TextView view = old != null ? (TextView) old : row();
+                Row r = shown.get(i);
+                if (r.app != null) {
+                    view.setText(marked(r.app));
+                    view.setTextColor(theme.fg);
+                    icon(view, r.app);
+                } else {
+                    view.setText(r.text);
+                    view.setTextColor(theme.dim);
+                    view.setCompoundDrawables(null, null, null, null);
+                }
+                return view;
             }
         };
         ListView list = new ListView(this);
@@ -363,9 +414,13 @@ public final class Main extends Activity {
         list.setDivider(null);
         list.setSelector(theme.pressable());
         list.setVerticalScrollBarEnabled(false);
-        list.setOnItemClickListener((AdapterView<?> p, View v, int i, long id) -> launch(shown.get(i)));
+        list.setOnItemClickListener((AdapterView<?> p, View v, int i, long id) -> {
+            Row r = shown.get(i);
+            if (r.app != null) launch(r.app);
+            else if (r.section != null) toggle(r.section);
+        });
         list.setOnItemLongClickListener((p, v, i, id) -> {
-            appMenu(shown.get(i), false);
+            if (shown.get(i).app != null) appMenu(shown.get(i).app, false);
             return true;
         });
         list.setOnScrollListener(new AbsListView.OnScrollListener() {
@@ -580,6 +635,7 @@ public final class Main extends Activity {
     private void remark() {
         refilter();
         if (pins != null) drawPins();
+        if (homeNotices != null) homeNotices.setText(heading(unread(null).size(), null));
     }
 
     private void refilter() {
@@ -587,23 +643,100 @@ public final class Main extends Activity {
         filter(work);
     }
 
-    /** Search, then the chosen order, then apps with notifications on top. */
+    /**
+     * The notification section first (when open), then search results in the
+     * chosen order; by name, under letter headings that can be closed.
+     */
     private void filter(Drawer d) {
         if (d.adapter == null) return;
         String q = d.search.getText().toString().trim().toLowerCase(Locale.getDefault());
-        d.shown.clear();
+        List<App> found = new ArrayList<>();
         for (App a : apps) {
             // a renamed app is still found by its own name
             String names = (a.label + "\n" + a.original).toLowerCase(Locale.getDefault());
-            if (a.work == d.work && (q.isEmpty() || names.contains(q))) {
-                d.shown.add(a);
+            if (a.work == d.work && (q.isEmpty() || names.contains(q))) found.add(a);
+        }
+        Collections.sort(found, sort.order());
+
+        List<App> waiting = unread(d.work);
+        boolean open = prefs.getBoolean("open:notifications", false);
+        d.notices.setText(heading(waiting.size(), open));
+        d.shown.clear();
+        if (open && q.isEmpty()) {
+            if (waiting.isEmpty()) d.shown.add(new Row(null, "no new notifications", null));
+            for (App a : waiting) d.shown.add(new Row(a, null, null));
+        }
+
+        boolean letters = q.isEmpty() && (sort == Sort.NAME_AZ || sort == Sort.NAME_ZA);
+        String current = null;
+        boolean visible = true;
+        for (App a : found) {
+            if (letters) {
+                String letter = Names.letter(a.label);
+                if (!letter.equals(current)) {
+                    current = letter;
+                    visible = !prefs.getBoolean("closed:" + letter, false);
+                    d.shown.add(new Row(null, (visible ? "\u25be " : "\u25b8 ") + letter,
+                            "letter " + letter));
+                }
+            }
+            if (visible) d.shown.add(new Row(a, null, null));
+        }
+        d.adapter.notifyDataSetChanged();
+    }
+
+    private void toggle(String section) {
+        SharedPreferences.Editor edit = prefs.edit();
+        if (section.equals("notifications")) {
+            edit.putBoolean("open:notifications", !prefs.getBoolean("open:notifications", false));
+        } else {
+            String key = "closed:" + section.substring("letter ".length());
+            edit.putBoolean(key, !prefs.getBoolean(key, false));
+        }
+        edit.apply();
+        refilter();
+        if (section.equals("notifications")) {
+            personal.list.setSelection(0);
+            if (work.list != null) work.list.setSelection(0);
+        }
+    }
+
+    /** Apps with unread notifications, by name; null for both profiles. */
+    private List<App> unread(Boolean ofWork) {
+        List<App> waiting = new ArrayList<>();
+        for (App a : apps) {
+            if ((ofWork == null || a.work == ofWork) && a.unread() > 0) waiting.add(a);
+        }
+        Collections.sort(waiting, Sort.NAME_AZ.order());
+        return waiting;
+    }
+
+    /** "Notifications [2]", with an arrow where it opens in place. */
+    private String heading(int apps, Boolean open) {
+        String arrow = open == null ? "" : open ? "\u25be " : "\u25b8 ";
+        return arrow + "Notifications" + (apps > 0 ? " [" + apps + "]" : "");
+    }
+
+    /** The home screen's list of apps with unread notifications. */
+    private void showNotices() {
+        Tui w = new Tui(this, theme, "Notifications");
+        if (!MediaBar.allowed(this)) {
+            w.note("Notification access is off.");
+            w.item("grant access >", () -> startActivity(
+                    new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+        } else {
+            List<App> waiting = unread(null);
+            if (waiting.isEmpty()) w.note("no new notifications");
+            for (App a : waiting) {
+                int n = a.unread();
+                w.exact(a.label + (a.work ? " (work)" : "") + " [" + n + "]", () -> launch(a));
+            }
+            if (!waiting.isEmpty()) {
+                w.item("mark all as read", () -> MediaAccess.clearAll(this));
             }
         }
-        Collections.sort(d.shown, sort.order());
-        // a stable sort: the chosen order holds within both halves
-        Collections.sort(d.shown, (a, b) -> Boolean.compare(
-                ((App) b).marked() > 0, ((App) a).marked() > 0));
-        d.adapter.notifyDataSetChanged();
+        w.item("[ close ]", () -> {});
+        track(w.show());
     }
 
     private void chooseSort() {
@@ -726,6 +859,7 @@ public final class Main extends Activity {
         hideKeyboard();
         try {
             launcher.startMainActivity(app.component, app.user, null, null);
+            MediaAccess.opened(this, app.sender());
             counts.edit().putInt(app.id, app.launches() + 1).apply();
         } catch (ActivityNotFoundException | SecurityException e) {
             Toast.makeText(this, "Cannot open " + app.label + ": " + e.getMessage(), Toast.LENGTH_LONG).show();

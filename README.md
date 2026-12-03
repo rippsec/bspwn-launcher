@@ -15,9 +15,13 @@ Plain Java, no libraries, no background work of its own. Android 5.0 or newer.
 - **Long-press:** a text menu to pin, unpin, rename, open app info or uninstall (Android asks to confirm); pinned apps can also be moved up and down.
 - **Settings** (gear above the app list): 18 colour themes, a colour wheel or hex codes, saving your own themes, wallpaper, which widgets
   show, the style of the audio buttons and of the notification marks.
-- **Notifications:** with notification access, apps with notifications move to the top of the list with a red mark
-  (`*`, `[3]`, `[!]` or off). Only the sending app and whether the notification is ongoing, a media player or a group
-  heading are read, never its text; nothing is stored or sent.
+- **Notifications:** with notification access, a section at the top of each app list, and a line at the top of
+  the home screen, show the apps with unread ones. Apps also get a red mark (`*`, `[3]`, `[!]` or off). Swiping a
+  notification away does not clear it: it stays until you open the app from the launcher, tap the notification,
+  the app withdraws it, or you choose "mark all as read" (before Android 8, any removal clears it). Only the
+  sending app, a number identifying each notification, two flags and whether it is a media player are read,
+  never the text. That list stays on the phone.
+- **Letter headings:** when sorted by name, tap a letter to close or open its group.
 - **Shared names:** apps with the same name get their maker added, taken from the package name.
 - **App icons** (off by default): the original icons, monochrome ones, or Nerd Font symbols chosen from the
   app's name or category, so newly installed apps get one too.

@@ -55,6 +55,13 @@ final class Names {
         return out;
     }
 
+    /** The heading a name belongs under: its first letter without accents, or "#". */
+    static String letter(String label) {
+        String plain = java.text.Normalizer.normalize(label.trim(), java.text.Normalizer.Form.NFD);
+        if (plain.isEmpty() || !Character.isLetter(plain.charAt(0))) return "#";
+        return plain.substring(0, 1).toUpperCase(Locale.ROOT);
+    }
+
     private static String key(String label) {
         return label.toLowerCase(Locale.ROOT);
     }

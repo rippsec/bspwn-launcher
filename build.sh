@@ -10,7 +10,7 @@ JAR=$SDK/platforms/android-35/android.jar
 
 rm -rf build
 mkdir -p build/classes build/test build/dex
-javac -encoding UTF-8 -d build/test src/dev/bspwn/launcher/{Pins,Sort,Format,Palette,Marks,Symbols,Names,Saved}.java test/*.java
+javac -encoding UTF-8 -d build/test src/dev/bspwn/launcher/{Pins,Sort,Format,Palette,Marks,Symbols,Names,Saved,Pending}.java test/*.java
 java -cp build/test dev.bspwn.launcher.PinsTest
 java -cp build/test dev.bspwn.launcher.SortTest
 java -cp build/test dev.bspwn.launcher.FormatTest
@@ -19,6 +19,7 @@ java -cp build/test dev.bspwn.launcher.MarksTest
 java -cp build/test dev.bspwn.launcher.SymbolsTest
 java -cp build/test dev.bspwn.launcher.NamesTest
 java -cp build/test dev.bspwn.launcher.SavedTest
+java -cp build/test dev.bspwn.launcher.PendingTest
 
 "$BT/aapt2" compile --dir res -o build/res.zip
 "$BT/aapt2" link -I "$JAR" --manifest AndroidManifest.xml -A assets -o build/unaligned.apk build/res.zip
