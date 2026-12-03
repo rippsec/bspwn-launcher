@@ -37,4 +37,6 @@ if [[ ${1:-} == install ]]; then
     adb install --no-incremental -r build/launcher.apk
     # some phones drop the default home app on update
     adb shell cmd package set-home-activity dev.bspwn.launcher/.Main
+    # updating kills the app and leaves the stock launcher in front: go home again
+    adb shell input keyevent KEYCODE_HOME
 fi
