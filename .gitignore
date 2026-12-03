@@ -1,0 +1,55 @@
+# secrets
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+id_ecdsa*
+*.gpg
+*.asc
+.netrc
+.npmrc
+.pypirc
+.git-credentials
+.ssh/
+.gnupg/
+# editors and local config
+.idea/
+.vscode/
+*.iml
+local.properties
+*.swp
+*.swo
+*~
+# histories
+*_history
+.lesshst
+.viminfo
+# logs, dumps, system reports
+*.log
+core
+core.*
+*.dmp
+*neofetch*
+*fastfetch*
+*sysinfo*
+*system-report*
+*uname*
+*hostnamectl*
+*lsb_release*
+env.txt
+env-dump*
+proc-snapshot*
+# AI assistant state
+.claude/
+.cursor/
+.aider*
+# screenshots
+Screenshot*
+screenshot*
+build/

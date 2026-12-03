@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Build build/launcher.apk. "./build.sh install" also installs it over adb.
+set -euo pipefail
+cd "$(dirname "$0")"
+# javac, java and keytool come from JAVA_HOME when set, otherwise from PATH
+if [[ -n ${JAVA_HOME:-} ]]; then PATH="$JAVA_HOME/bin:$PATH"; fi
+SDK=${ANDROID_HOME:-$HOME/Android/Sdk}
+BT=$SDK/build-tools/35.0.0
+JAR=$SDK/platforms/android-35/android.jar
+
+rm -rf build
+mkdir -p build/classes build/test build/dex
+javac -d build/test src/dev/bspwn/launcher/Pins.java test/PinsTest.java
+java -cp build/test dev.bspwn.launcher.PinsTest
+
+"$BT/aapt2" compile --dir res -o build/res.zip
+"$BT/aapt2" link -I "$JAR" --manifest AndroidManifest.xml -A assets -o build/unaligned.apk build/res.zip
+javac -source 8 -target 8 -Xlint:-options -classpath "$JAR:$BT/core-lambda-stubs.jar" -d build/classes src/dev/bspwn/launcher/*.java
+"$BT/d8" --release --min-api 21 --lib "$JAR" --output build/dex $(find build/classes -name '*.class')
+(cd build/dex && zip -q ../unaligned.apk classes.dex)
+"$BT/zipalign" -f 4 build/unaligned.apk build/launcher.apk
+# local signing key: keep it, updates must be signed with the same one
+[[ -f signing.keystore ]] || keytool -genkeypair -keystore signing.keystore -storepass android -keypass android \
+    -alias launcher -keyalg RSA -keysize 2048 -validity 10000 -dname CN=bspwn
+"$BT/apksigner" sign --ks signing.keystore --ks-pass pass:android build/launcher.apk
+"$BT/apksigner" verify build/launcher.apk
+ls -lh build/launcher.apk
+
+if [[ ${1:-} == install ]]; then adb install -r build/launcher.apk; fi
