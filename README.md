@@ -3,15 +3,35 @@
 A minimal, text-only Android home screen in the colours of the [bspwn](https://github.com/rippsec/bspwn) desktop.
 Plain Java, no libraries, no background work of its own. Android 5.0 or newer.
 
-- **Home:** clock, date, battery and weather, media controls and up to six pinned apps.
-- **Weather:** tap it and type a city (no location permission). The city is sent to
-  [Open-Meteo](https://open-meteo.com/) (data CC BY 4.0); the reading refreshes at most every 30 minutes, only while the home screen is shown.
+- **Home:** clock, date, battery, weather and lamp (reorderable in settings), media controls and up to six pinned apps.
+- **Weather:** tap "enable weather" to allow approximate location, or long-press to type a city instead.
+  Coordinates are rounded (to about 10 km from location) and sent to [Open-Meteo](https://open-meteo.com/)
+  (data CC BY 4.0). It refreshes at most every 30 minutes, only while the home screen is shown.
+  Tap the weather to open your weather app.
 - **Media controls:** title, progress bar (tap or drag to seek) and previous / play / next for whatever is playing; tap the title to open the player.
-  Android requires **notification access** for this (tap the hint on the home screen). The service is empty and reads no notifications.
+  Android requires **notification access** for this (tap the hint on the home screen).
 - **Sorting:** name A-Z or Z-A, newest installed, or most used (counts only launches made from this launcher).
 - **Swipe left:** every app, alphabetical. Type to filter; the keyboard's Go key opens the first match.
-- **Long-press:** pin or unpin an app.
+- **Long-press:** a text menu to pin, unpin, rename, open app info or uninstall (Android asks to confirm); pinned apps can also be moved up and down.
+- **Settings** (gear above the app list): 18 colour themes, a colour wheel or hex codes, saving your own themes, wallpaper, which widgets
+  show, the style of the audio buttons and of the notification marks.
+- **Notifications:** with notification access, apps with notifications move to the top of the list with a red mark
+  (`*`, `[3]`, `[!]` or off). Only the sending app and whether the notification is ongoing, a media player or a group
+  heading are read, never its text; nothing is stored or sent.
+- **Shared names:** apps with the same name get their maker added, taken from the package name.
+- **App icons** (off by default): the original icons, monochrome ones, or Nerd Font symbols chosen from the
+  app's name or category, so newly installed apps get one too.
+- **Work profile:** work apps get their own page, which appears only when such a profile has apps.
 - **Fast start:** the app list is cached on the phone and refreshed in the background.
+
+## Permissions
+
+| Permission | Used for | Needed? |
+|---|---|---|
+| Notification access | media controls and notification marks; never reads notification text | optional |
+| Approximate location | local weather, rounded to about 10 km before it is sent | optional |
+| Internet | the weather lookup, nothing else | |
+| Request uninstall | the uninstall menu entry; Android always asks to confirm | |
 
 ## Build
 

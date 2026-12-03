@@ -28,6 +28,10 @@ final class Pager extends ViewGroup {
         fling = v.getScaledMinimumFlingVelocity() * 4;
     }
 
+    int page() {
+        return page;
+    }
+
     @Override protected void onMeasure(int w, int h) {
         super.onMeasure(w, h);
         for (int i = 0; i < getChildCount(); i++) getChildAt(i).measure(

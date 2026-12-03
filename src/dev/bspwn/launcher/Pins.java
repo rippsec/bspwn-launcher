@@ -1,6 +1,7 @@
 package dev.bspwn.launcher;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /** The pinned apps: an ordered list of at most MAX component names. */
@@ -16,6 +17,14 @@ final class Pins {
 
     List<String> ids() { return ids; }
 
+    /** A saved order of a fixed set: unknown names are dropped, new ones go last. */
+    static Pins order(String saved, String... all) {
+        Pins p = new Pins(saved);
+        p.ids.retainAll(java.util.Arrays.asList(all));
+        for (String id : all) p.add(id);
+        return p;
+    }
+
     boolean has(String id) { return ids.contains(id); }
 
     /** False when all slots are taken. */
@@ -26,6 +35,13 @@ final class Pins {
     }
 
     void remove(String id) { ids.remove(id); }
+
+    /** Moves a pin up (-1) or down (+1); does nothing past either end. */
+    void move(String id, int by) {
+        int from = ids.indexOf(id), to = from + by;
+        if (from < 0 || to < 0 || to >= ids.size()) return;
+        Collections.swap(ids, from, to);
+    }
 
     String save() {
         StringBuilder out = new StringBuilder();

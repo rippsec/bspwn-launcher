@@ -1,21 +1,27 @@
 package dev.bspwn.launcher;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.ActivityNotFoundException;
-import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
+import android.os.Build;
+import android.content.pm.LauncherActivityInfo;
+import android.content.pm.LauncherApps;
 import android.os.Bundle;
+import android.os.Process;
+import android.os.UserHandle;
+import android.os.UserManager;
+import android.service.notification.NotificationListenerService;
+import android.text.SpannableString;
+import android.text.style.ForegroundColorSpan;
 import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.text.Editable;
@@ -25,6 +31,7 @@ import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.AbsListView;
@@ -33,111 +40,218 @@ import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
-import android.widget.PopupMenu;
 import android.widget.TextClock;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
 public final class Main extends Activity {
-    private static final int BG = 0xff111214, FG = 0xffe6e3dd, DIM = 0xff808080,
-            LINE = 0xff55575e, PRESS = 0xff22242a;
-
     private final class App implements Sort.Item {
-        final String label, id;
+        /** "component", or "component#serial" for apps of another profile. */
+        /** What is shown: the app's own name, tagged if shared, or the user's. */
+        String label;
+        final String original, id;
         final long installed;
-        App(String label, String id, long installed) {
-            this.label = label;
-            this.id = id;
+        final ComponentName component;
+        final UserHandle user;
+        final long serial;
+        final boolean work;
+        App(String label, ComponentName component, UserHandle user, long installed) {
+            this.label = original = label;
+            this.component = component;
+            this.user = user;
             this.installed = installed;
+            serial = users.getSerialNumberForUser(user);
+            work = !user.equals(Process.myUserHandle());
+            id = component.flattenToString() + (work ? "#" + serial : "");
+        }
+        int marked() {
+            if (marks.equals("off")) return 0;
+            Integer n = MediaAccess.counts.get(component.getPackageName() + "#" + serial);
+            return n == null ? 0 : n;
         }
         @Override public String label() { return label; }
         @Override public long installed() { return installed; }
         @Override public int launches() { return counts.getInt(id, 0); }
     }
 
+    /** One page listing the apps of the personal or of the work profile. */
+    private final class Drawer {
+        final boolean work;
+        final List<App> shown = new ArrayList<>();
+        View page;
+        EditText search;
+        TextView sortButton;
+        ListView list;
+        BaseAdapter adapter;
+        Drawer(boolean work) { this.work = work; }
+    }
+
     private final List<App> apps = new ArrayList<>();
-    private final List<App> shown = new ArrayList<>();
-    private Typeface mono;
+    private Drawer personal, work;
+    private LauncherApps launcher;
+    private UserManager users;
+    private String marks;
+    private AppIcons appIcons;
+    Theme theme;
+    /** The window currently open, if any. */
+    private Dialog window;
     private SharedPreferences prefs;
     private Pins pins;
     private SharedPreferences counts;
+    private SharedPreferences renames;
     private Sort sort;
-    private TextView sortButton;
     private MediaBar media;
     private StatusRow status;
     private Pager pager;
     private LinearLayout pinned;
     private TextView dots;
-    private EditText search;
-    private ListView list;
-    private BaseAdapter adapter;
 
-    private final BroadcastReceiver packages = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) { loadApps(); }
+    private final LauncherApps.Callback packages = new LauncherApps.Callback() {
+        @Override public void onPackageAdded(String p, UserHandle u) { loadApps(); }
+        @Override public void onPackageRemoved(String p, UserHandle u) { loadApps(); }
+        @Override public void onPackageChanged(String p, UserHandle u) {
+            appIcons.clear();
+            loadApps();
+        }
+        @Override public void onPackagesAvailable(String[] p, UserHandle u, boolean r) { loadApps(); }
+        @Override public void onPackagesUnavailable(String[] p, UserHandle u, boolean r) { loadApps(); }
     };
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        mono = Typeface.createFromAsset(getAssets(), "mono.ttf");
+        theme = new Theme(this);
+        launcher = (LauncherApps) getSystemService(LAUNCHER_APPS_SERVICE);
+        users = (UserManager) getSystemService(USER_SERVICE);
+        marks = theme.prefs.getString("marks", Marks.STYLES[0]);
+        appIcons = new AppIcons(launcher, getResources(), theme, this::redrawIcons);
         prefs = getSharedPreferences("launcher", MODE_PRIVATE);
         counts = getSharedPreferences("launches", MODE_PRIVATE);
+        renames = getSharedPreferences("names", MODE_PRIVATE);
         sort = Sort.valueOf(prefs.getString("sort", Sort.NAME_AZ.name()));
 
+        paintWindow();
         LinearLayout root = column();
-        root.setBackgroundColor(BG);
         pager = new Pager(this);
         pager.addView(homePage());
-        pager.addView(appsPage());
+        personal = new Drawer(false);
+        work = new Drawer(true);
+        pager.addView(drawerPage(personal));
         pager.listener = page -> {
             drawDots(page);
-            if (page == 0) resetDrawer();
+            if (page == 0) resetDrawers();
         };
         root.addView(pager, new LinearLayout.LayoutParams(-1, 0, 1));
-        dots = text("", 14, DIM);
+        dots = text("", 14, theme.dim);
         dots.setGravity(Gravity.CENTER);
         dots.setPadding(0, dp(8), 0, dp(12));
+        dots.setVisibility(theme.on("dots") ? View.VISIBLE : View.INVISIBLE);
         root.addView(dots);
         drawDots(0);
         setContentView(root);
 
-        IntentFilter f = new IntentFilter();
-        f.addAction(Intent.ACTION_PACKAGE_ADDED);
-        f.addAction(Intent.ACTION_PACKAGE_REMOVED);
-        f.addAction(Intent.ACTION_PACKAGE_CHANGED);
-        f.addDataScheme("package");
-        registerReceiver(packages, f);
+        launcher.registerCallback(packages);
         showCached();
         loadApps();
+        String reopen = getIntent().getStringExtra("settings");
+        if (reopen != null) {
+            getIntent().removeExtra("settings");
+            new SettingsMenu(this).show(reopen);
+        }
+    }
+
+    private void paintWindow() {
+        Window w = getWindow();
+        w.setBackgroundDrawable(Wallpaper.background(this, theme));
+        w.setStatusBarColor(theme.bg);
+        w.setNavigationBarColor(theme.bg);
+        // dark status and navigation icons on a light background
+        int flags = 0;
+        if (Palette.light(theme.bg)) {
+            flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        w.getDecorView().setSystemUiVisibility(flags);
+    }
+
+    /** Applies changed settings and returns to the settings window that was open. */
+    void rebuild(String reopen) {
+        getIntent().putExtra("settings", reopen);
+        recreate();
+    }
+
+    void track(Dialog d) {
+        window = d;
+    }
+
+    private void closeWindow() {
+        if (window != null && window.isShowing()) window.dismiss();
+        window = null;
+    }
+
+    void askPlace() {
+        if (status != null) status.askCity();
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        if (request != SettingsMenu.PICK_WALLPAPER || result != RESULT_OK || data == null) return;
+        Uri picture = data.getData();
+        new Thread(() -> {
+            try {
+                Wallpaper.save(getApplicationContext(), picture);
+                runOnUiThread(() -> rebuild("wallpaper"));
+            } catch (IOException | SecurityException e) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        "Wallpaper failed: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }).start();
     }
 
     @Override protected void onDestroy() {
-        unregisterReceiver(packages);
+        closeWindow();
+        appIcons.close();
+        launcher.unregisterCallback(packages);
         super.onDestroy();
     }
 
     /** Home button while the launcher is already in front. */
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
+        closeWindow();
         pager.show(0, true);
-        resetDrawer();
+        resetDrawers();
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] names, int[] results) {
+        // empty results mean the prompt was interrupted, not answered
+        if (status != null && request == StatusRow.LOCATION_REQUEST && results.length > 0) {
+            status.onLocationAnswer(results[0] == PackageManager.PERMISSION_GRANTED);
+        }
     }
 
     @Override protected void onStart() {
         super.onStart();
-        status.start();
-        media.start();
+        if (status != null) status.start();
+        if (media != null) media.start();
+        MediaAccess.watcher = () -> runOnUiThread(this::remark);
+        if (Build.VERSION.SDK_INT >= 24 && MediaBar.allowed(this)) {
+            // the phone's task killer can leave the listener unbound
+            NotificationListenerService.requestRebind(new ComponentName(this, MediaAccess.class));
+        }
+        remark();
     }
 
     @Override protected void onStop() {
         super.onStop();
-        status.stop();
-        media.stop();
+        if (status != null) status.stop();
+        if (media != null) media.stop();
+        MediaAccess.watcher = null;
         pager.show(0, false);
-        resetDrawer();
+        resetDrawers();
     }
 
     /** A launcher never exits: back returns to the clock. */
@@ -149,25 +263,31 @@ public final class Main extends Activity {
         LinearLayout page = column();
         page.setPadding(dp(32), 0, dp(32), 0);
         page.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
-        page.addView(clock("HH:mm", "h:mm", 56, FG));
-        page.addView(clock("EEE, MMM d", "EEE, MMM d", 16, DIM));
-        status = new StatusRow(this, mono, DIM);
-        LinearLayout.LayoutParams under = new LinearLayout.LayoutParams(-1, -2);
-        under.topMargin = dp(12);
-        page.addView(status, under);
-        media = new MediaBar(this, mono, FG, DIM, LINE);
-        LinearLayout.LayoutParams below = new LinearLayout.LayoutParams(-1, -2);
-        below.topMargin = dp(12);
-        page.addView(media, below);
+        if (theme.on("clock")) page.addView(clock("HH:mm", "h:mm", 56, theme.fg));
+        if (theme.on("date")) page.addView(clock("EEE, MMM d", "EEE, MMM d", 16, theme.dim));
+        status = null;
+        if (theme.on("battery") || theme.on("weather") || theme.on("lamp")) {
+            status = new StatusRow(this, theme);
+            LinearLayout.LayoutParams under = new LinearLayout.LayoutParams(-1, -2);
+            under.topMargin = dp(12);
+            page.addView(status, under);
+        }
+        media = null;
+        if (theme.on("media")) {
+            media = new MediaBar(this, theme);
+            LinearLayout.LayoutParams below = new LinearLayout.LayoutParams(-1, -2);
+            below.topMargin = dp(12);
+            page.addView(media, below);
+        }
         page.addView(new View(this), new LinearLayout.LayoutParams(-1, dp(32)));
         pinned = column();
         pinned.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
         GradientDrawable divider = new GradientDrawable();
-        divider.setColor(LINE);
+        divider.setColor(theme.line);
         divider.setSize(-1, dp(1));
         pinned.setDividerDrawable(divider);
         GradientDrawable box = new GradientDrawable();
-        box.setStroke(dp(1), LINE);
+        box.setStroke(dp(1), theme.line);
         pinned.setBackground(box);
         pinned.setPadding(dp(1), dp(1), dp(1), dp(1));
         page.addView(pinned);
@@ -175,14 +295,15 @@ public final class Main extends Activity {
         return page;
     }
 
-    private View appsPage() {
+    private View drawerPage(Drawer drawer) {
         LinearLayout page = column();
-        search = new EditText(this);
-        search.setTypeface(mono);
+        EditText search = new EditText(this);
+        drawer.search = search;
+        search.setTypeface(theme.mono);
         search.setTextSize(20);
-        search.setTextColor(FG);
-        search.setHintTextColor(DIM);
-        search.setHint("All Apps  ⌕");
+        search.setTextColor(theme.fg);
+        search.setHintTextColor(theme.dim);
+        search.setHint((drawer.work ? "Work" : "All Apps") + "  \u2315");
         search.setBackground(null);
         search.setSingleLine(true);
         search.setPadding(dp(24), dp(18), dp(24), dp(14));
@@ -190,46 +311,61 @@ public final class Main extends Activity {
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void afterTextChanged(Editable s) { filter(); }
+            @Override public void afterTextChanged(Editable s) { filter(drawer); }
         });
         search.setOnEditorActionListener((v, action, event) -> {
-            if (!shown.isEmpty()) launch(shown.get(0));
+            if (!drawer.shown.isEmpty()) launch(drawer.shown.get(0));
             return true;
         });
-        sortButton = text("", 16, DIM);
+        TextView sortButton = text("", 16, theme.dim);
+        drawer.sortButton = sortButton;
         sortButton.setGravity(Gravity.CENTER);
         sortButton.setMinWidth(dp(72));
-        sortButton.setPadding(dp(12), 0, dp(24), 0);
-        sortButton.setBackground(pressable());
+        sortButton.setPadding(dp(8), 0, dp(8), 0);
+        sortButton.setBackground(theme.pressable());
         sortButton.setContentDescription("Sort apps");
         sortButton.setOnClickListener(v -> chooseSort());
-        drawSort();
+        sortButton.setText(sort.tag + " \u2195");
         LinearLayout header = new LinearLayout(this);
         header.addView(search, new LinearLayout.LayoutParams(0, -2, 1));
         header.addView(sortButton, new LinearLayout.LayoutParams(-2, -1));
+        TextView gear = text(Format.glyph(0xF0493), 22, theme.dim);
+        gear.setTypeface(theme.icons);
+        gear.setGravity(Gravity.CENTER);
+        gear.setBackground(theme.pressable());
+        gear.setContentDescription("Settings");
+        gear.setOnClickListener(v -> {
+            hideKeyboard();
+            new SettingsMenu(this).show("main");
+        });
+        header.addView(gear, new LinearLayout.LayoutParams(dp(56), -1));
         page.addView(header);
         View rule = new View(this);
-        rule.setBackgroundColor(LINE);
+        rule.setBackgroundColor(theme.line);
         page.addView(rule, new LinearLayout.LayoutParams(-1, dp(1)));
 
-        adapter = new BaseAdapter() {
+        List<App> shown = drawer.shown;
+        BaseAdapter adapter = new BaseAdapter() {
             @Override public int getCount() { return shown.size(); }
             @Override public Object getItem(int i) { return shown.get(i); }
             @Override public long getItemId(int i) { return i; }
             @Override public View getView(int i, View old, ViewGroup parent) {
                 TextView row = old != null ? (TextView) old : row();
-                row.setText(shown.get(i).label);
+                row.setText(marked(shown.get(i)));
+                icon(row, shown.get(i));
                 return row;
             }
         };
-        list = new ListView(this);
+        ListView list = new ListView(this);
+        drawer.adapter = adapter;
+        drawer.list = list;
         list.setAdapter(adapter);
         list.setDivider(null);
-        list.setSelector(pressable());
+        list.setSelector(theme.pressable());
         list.setVerticalScrollBarEnabled(false);
         list.setOnItemClickListener((AdapterView<?> p, View v, int i, long id) -> launch(shown.get(i)));
         list.setOnItemLongClickListener((p, v, i, id) -> {
-            togglePin(shown.get(i));
+            appMenu(shown.get(i), false);
             return true;
         });
         list.setOnScrollListener(new AbsListView.OnScrollListener() {
@@ -239,26 +375,113 @@ public final class Main extends Activity {
             @Override public void onScroll(AbsListView v, int a, int b, int c) {}
         });
         page.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+        drawer.page = page;
         return page;
+    }
+
+    private void icon(TextView row, App app) {
+        row.setCompoundDrawables(
+                appIcons.get(app.id, app.component, app.user, app.label), null, null, null);
+        row.setCompoundDrawablePadding(dp(16));
+    }
+
+    private final Runnable showIcons = () -> {
+        if (personal.adapter != null) personal.adapter.notifyDataSetChanged();
+        if (work.adapter != null) work.adapter.notifyDataSetChanged();
+        if (pins != null) drawPins();
+    };
+
+    /** Several icons arriving together redraw the lists once. */
+    private void redrawIcons() {
+        pager.removeCallbacks(showIcons);
+        pager.postDelayed(showIcons, 50);
+    }
+
+    /** The app's name with its notification mark in red. */
+    private CharSequence marked(App app) {
+        int n = app.marked();
+        if (n == 0) return app.label;
+        String before = Marks.before(marks, n), after = Marks.after(marks, n);
+        SpannableString s = new SpannableString(before + app.label + after);
+        int red = Palette.light(theme.bg) ? 0xffc62828 : 0xffff5f5f;
+        s.setSpan(new ForegroundColorSpan(red), 0, before.length(), 0);
+        s.setSpan(new ForegroundColorSpan(red), s.length() - after.length(), s.length(), 0);
+        return s;
+    }
+
+    /** The work page exists only while there are work apps. */
+    private void syncWorkPage() {
+        boolean wanted = false;
+        for (App a : apps) wanted |= a.work;
+        boolean present = pager.getChildCount() > 2;
+        if (wanted && !present) {
+            if (work.page == null) drawerPage(work);
+            pager.addView(work.page);
+        } else if (!wanted && present) {
+            if (pager.page() == 2) pager.show(1, false);
+            pager.removeView(work.page);
+        }
+        drawDots(pager.page());
     }
 
     /** The list from last time, so a cold start is not empty while labels are read. */
     private void showCached() {
         for (String line : getSharedPreferences("cache", MODE_PRIVATE).getString("apps", "").split("\n")) {
             String[] part = line.split("\t", 3);
-            if (part.length == 3) apps.add(new App(part[2], part[0], Long.parseLong(part[1])));
+            if (part.length != 3) continue;
+            String[] id = part[0].split("#", 2);
+            UserHandle user = id.length == 1 ? Process.myUserHandle()
+                    : users.getUserForSerialNumber(Long.parseLong(id[1]));
+            ComponentName name = ComponentName.unflattenFromString(id[0]);
+            if (user != null && name != null) {
+                apps.add(new App(part[2], name, user, Long.parseLong(part[1])));
+            }
         }
+        name();
         if (apps.isEmpty() || !prefs.contains("pins")) return;
         pins = new Pins(prefs.getString("pins", ""));
         drawPins();
-        filter();
+        syncWorkPage();
+        refilter();
+    }
+
+    /** Tags shared names, separately per profile, then applies the user's renames. */
+    private void name() {
+        for (boolean isWork : new boolean[] {false, true}) {
+            List<App> profile = new ArrayList<>();
+            List<Names.Entry> entries = new ArrayList<>();
+            for (App a : apps) {
+                if (a.work != isWork) continue;
+                profile.add(a);
+                entries.add(new Names.Entry(a.original, a.component.getPackageName()));
+            }
+            List<String> names = Names.distinct(entries);
+            for (int i = 0; i < profile.size(); i++) {
+                App a = profile.get(i);
+                a.label = renames.getString(a.id, names.get(i));
+            }
+        }
+    }
+
+    /** An empty name goes back to the automatic one. */
+    private void rename(App app) {
+        Tui w = new Tui(this, theme, "Rename " + app.original);
+        w.input(app.label, "empty = original", text -> {
+            if (text.isEmpty()) renames.edit().remove(app.id).apply();
+            else renames.edit().putString(app.id, text).apply();
+            name();
+            refilter();
+            drawPins();
+        });
+        w.item("[x] cancel", () -> {});
+        track(w.show());
     }
 
     private void cache() {
         StringBuilder out = new StringBuilder();
         for (App a : apps) {
             out.append(a.id).append('\t').append(a.installed).append('\t')
-                    .append(a.label.replace('\n', ' ')).append('\n');
+                    .append(a.original.replace('\n', ' ')).append('\n');
         }
         getSharedPreferences("cache", MODE_PRIVATE).edit().putString("apps", out.toString()).apply();
     }
@@ -267,24 +490,20 @@ public final class Main extends Activity {
     private void loadApps() {
         long began = SystemClock.elapsedRealtime();
         new Thread(() -> {
-            PackageManager pm = getPackageManager();
-            Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
             List<App> found = new ArrayList<>();
-            for (ResolveInfo r : pm.queryIntentActivities(main, 0)) {
-                if (r.activityInfo.packageName.equals(getPackageName())) continue;
-                ComponentName name = new ComponentName(r.activityInfo.packageName, r.activityInfo.name);
-                long installed;
-                try {
-                    installed = pm.getPackageInfo(r.activityInfo.packageName, 0).firstInstallTime;
-                } catch (PackageManager.NameNotFoundException gone) {
-                    continue; // uninstalled while we were reading the list
+            for (UserHandle user : users.getUserProfiles()) {
+                for (LauncherActivityInfo info : launcher.getActivityList(null, user)) {
+                    ComponentName name = info.getComponentName();
+                    if (name.getPackageName().equals(getPackageName())) continue;
+                    found.add(new App(info.getLabel().toString(), name, user,
+                            info.getFirstInstallTime()));
                 }
-                found.add(new App(r.loadLabel(pm).toString(), name.flattenToString(), installed));
             }
             runOnUiThread(() -> {
                 apps.clear();
                 apps.addAll(found);
                 cache();
+                name();
                 Log.i("bspwn", found.size() + " apps read in "
                         + (SystemClock.elapsedRealtime() - began) + " ms");
                 if (!prefs.contains("pins")) seedPins();
@@ -294,7 +513,8 @@ public final class Main extends Activity {
                     if (find(id) == null && !installed(id)) pins.remove(id);
                 }
                 savePins();
-                filter();
+                syncWorkPage();
+                refilter();
             });
         }).start();
     }
@@ -328,7 +548,7 @@ public final class Main extends Activity {
         }
         for (ResolveInfo r : candidates) {
             for (App a : apps) {
-                if (a.id.startsWith(r.activityInfo.packageName + "/")) return a;
+                if (!a.work && a.component.getPackageName().equals(r.activityInfo.packageName)) return a;
             }
         }
         return null;
@@ -341,6 +561,11 @@ public final class Main extends Activity {
 
     /** True for apps that are only disabled or being updated: keep their pin. */
     private boolean installed(String id) {
+        String[] part = id.split("#", 2);
+        if (part.length == 2) { // work apps: keep the pin while the profile is paused
+            UserHandle user = users.getUserForSerialNumber(Long.parseLong(part[1]));
+            return user != null && users.isQuietModeEnabled(user);
+        }
         ComponentName name = ComponentName.unflattenFromString(id);
         if (name == null) return false;
         try {
@@ -351,33 +576,107 @@ public final class Main extends Activity {
         }
     }
 
-    private void filter() {
-        String q = search.getText().toString().trim().toLowerCase(Locale.getDefault());
-        shown.clear();
+    /** Notification counts changed. */
+    private void remark() {
+        refilter();
+        if (pins != null) drawPins();
+    }
+
+    private void refilter() {
+        filter(personal);
+        filter(work);
+    }
+
+    /** Search, then the chosen order, then apps with notifications on top. */
+    private void filter(Drawer d) {
+        if (d.adapter == null) return;
+        String q = d.search.getText().toString().trim().toLowerCase(Locale.getDefault());
+        d.shown.clear();
         for (App a : apps) {
-            if (q.isEmpty() || a.label.toLowerCase(Locale.getDefault()).contains(q)) shown.add(a);
+            // a renamed app is still found by its own name
+            String names = (a.label + "\n" + a.original).toLowerCase(Locale.getDefault());
+            if (a.work == d.work && (q.isEmpty() || names.contains(q))) {
+                d.shown.add(a);
+            }
         }
-        Collections.sort(shown, sort.order());
-        adapter.notifyDataSetChanged();
+        Collections.sort(d.shown, sort.order());
+        // a stable sort: the chosen order holds within both halves
+        Collections.sort(d.shown, (a, b) -> Boolean.compare(
+                ((App) b).marked() > 0, ((App) a).marked() > 0));
+        d.adapter.notifyDataSetChanged();
     }
 
     private void chooseSort() {
         hideKeyboard();
-        PopupMenu menu = new PopupMenu(this, sortButton);
-        for (Sort s : Sort.values()) menu.getMenu().add(0, s.ordinal(), s.ordinal(), s.title);
-        menu.setOnMenuItemClickListener(item -> {
-            sort = Sort.values()[item.getItemId()];
-            prefs.edit().putString("sort", sort.name()).apply();
-            drawSort();
-            filter();
-            list.setSelection(0);
-            return true;
-        });
-        menu.show();
+        Tui menu = new Tui(this, theme, "Sort by");
+        for (Sort s : Sort.values()) {
+            menu.item((s == sort ? "(*) " : "( ) ") + s.title, () -> {
+                sort = s;
+                prefs.edit().putString("sort", sort.name()).apply();
+                for (Drawer d : new Drawer[] {personal, work}) {
+                    if (d.sortButton == null) continue;
+                    d.sortButton.setText(sort.tag + " \u2195");
+                    d.list.setSelection(0);
+                }
+                refilter();
+            });
+        }
+        track(menu.show());
     }
 
-    private void drawSort() {
-        sortButton.setText(sort.tag + " \u2195");
+    /** The long-press menu of an app, on the home screen or in the list. */
+    private void appMenu(App app, boolean onHome) {
+        if (pins == null) return;
+        hideKeyboard();
+        Tui menu = new Tui(this, theme, app.label);
+        if (onHome) {
+            int at = pins.ids().indexOf(app.id);
+            if (at > 0) menu.item("[^] move up", () -> move(app, -1));
+            if (at < pins.ids().size() - 1) menu.item("[v] move down", () -> move(app, 1));
+        }
+        menu.item(pins.has(app.id) ? "[-] unpin" : "[+] pin to home", () -> togglePin(app));
+        menu.item("[r] rename", () -> rename(app));
+        menu.item("[i] app info", () -> appInfo(app));
+        if (removable(app)) menu.item("[!] uninstall", () -> uninstall(app));
+        menu.item("[x] cancel", () -> {});
+        track(menu.show());
+    }
+
+    private void move(App app, int by) {
+        pins.move(app.id, by);
+        savePins();
+    }
+
+    /** Preinstalled apps cannot be uninstalled (app info can disable them). */
+    private boolean removable(App app) {
+        try {
+            LauncherActivityInfo info = launcher.resolveActivity(
+                    new Intent().setComponent(app.component), app.user);
+            return info != null
+                    && (info.getApplicationInfo().flags & ApplicationInfo.FLAG_SYSTEM) == 0;
+        } catch (SecurityException e) {
+            return false;
+        }
+    }
+
+    /** Android shows its own confirmation before removing anything. */
+    private void uninstall(App app) {
+        Intent i = new Intent(Intent.ACTION_DELETE,
+                Uri.fromParts("package", app.component.getPackageName(), null))
+                .putExtra(Intent.EXTRA_USER, app.user);
+        try {
+            startActivity(i);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            Toast.makeText(this, "Cannot uninstall: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void appInfo(App app) {
+        try {
+            launcher.startAppDetailsActivity(app.component, app.user, null, null);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            Toast.makeText(this, "Cannot open app info: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
     }
 
     private void drawPins() {
@@ -385,16 +684,17 @@ public final class Main extends Activity {
         for (int i = 0; i < Pins.MAX; i++) {
             App app = i < pins.ids().size() ? find(pins.ids().get(i)) : null;
             TextView row = row();
-            row.setBackground(pressable());
+            row.setBackground(theme.pressable());
             if (app == null) {
                 row.setText("+");
-                row.setTextColor(LINE);
+                row.setTextColor(theme.line);
                 row.setOnClickListener(v -> pager.show(1, true));
             } else {
-                row.setText(app.label);
+                row.setText(marked(app));
+                icon(row, app);
                 row.setOnClickListener(v -> launch(app));
                 row.setOnLongClickListener(v -> {
-                    togglePin(app);
+                    appMenu(app, true);
                     return true;
                 });
             }
@@ -411,7 +711,7 @@ public final class Main extends Activity {
         } else if (pins.add(app.id)) {
             message = "Pinned " + app.label;
         } else {
-            message = "Home is full: long-press a pinned app to unpin it";
+            message = "Home is full: unpin an app first";
         }
         savePins();
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
@@ -424,32 +724,36 @@ public final class Main extends Activity {
 
     private void launch(App app) {
         hideKeyboard();
-        Intent i = new Intent(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_LAUNCHER)
-                .setComponent(ComponentName.unflattenFromString(app.id))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         try {
-            startActivity(i);
+            launcher.startMainActivity(app.component, app.user, null, null);
             counts.edit().putInt(app.id, app.launches() + 1).apply();
         } catch (ActivityNotFoundException | SecurityException e) {
             Toast.makeText(this, "Cannot open " + app.label + ": " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
-    private void resetDrawer() {
+    private void resetDrawers() {
         hideKeyboard();
-        search.setText(""); // also re-sorts, so "most used" is current
-        search.clearFocus();
-        list.setSelection(0);
+        for (Drawer d : new Drawer[] {personal, work}) {
+            if (d.search == null) continue;
+            d.search.setText(""); // also re-sorts, so "most used" is current
+            d.search.clearFocus();
+            d.list.setSelection(0);
+        }
     }
 
     private void hideKeyboard() {
         ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
-                .hideSoftInputFromWindow(search.getWindowToken(), 0);
+                .hideSoftInputFromWindow(pager.getWindowToken(), 0);
     }
 
     private void drawDots(int page) {
-        dots.setText(page == 0 ? "●  ○" : "○  ●");
+        StringBuilder s = new StringBuilder();
+        for (int i = 0; i < pager.getChildCount(); i++) {
+            if (i > 0) s.append("  ");
+            s.append(i == page ? "\u25cf" : "\u25cb");
+        }
+        dots.setText(s);
     }
 
     private LinearLayout column() {
@@ -465,12 +769,12 @@ public final class Main extends Activity {
         v.setText(s);
         v.setTextSize(sp);
         v.setTextColor(color);
-        v.setTypeface(mono);
+        v.setTypeface(theme.mono);
         return v;
     }
 
     private TextView row() {
-        TextView v = text("", 18, FG);
+        TextView v = text("", 18, theme.fg);
         v.setSingleLine(true);
         v.setEllipsize(TextUtils.TruncateAt.END);
         v.setGravity(Gravity.CENTER_VERTICAL);
@@ -485,17 +789,9 @@ public final class Main extends Activity {
         v.setFormat12Hour(h12);
         v.setTextSize(sp);
         v.setTextColor(color);
-        v.setTypeface(mono);
+        v.setTypeface(theme.mono);
         v.setGravity(Gravity.CENTER);
         return v;
-    }
-
-    private StateListDrawable pressable() {
-        StateListDrawable d = new StateListDrawable();
-        GradientDrawable on = new GradientDrawable();
-        on.setColor(PRESS);
-        d.addState(new int[] {android.R.attr.state_pressed}, on);
-        return d;
     }
 
     private int dp(int v) {

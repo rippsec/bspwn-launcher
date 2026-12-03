@@ -14,6 +14,8 @@ final class SeekBar extends View {
     private float fraction;
     private boolean touching;
     Listener listener;
+    /** Report while dragging too, not only on release. */
+    boolean live;
 
     SeekBar(Context c, int fg, int line) {
         super(c);
@@ -47,7 +49,7 @@ final class SeekBar extends View {
         touching = action != MotionEvent.ACTION_UP;
         fraction = Math.max(0, Math.min(1, e.getX() / Math.max(1, getWidth())));
         invalidate();
-        if (action == MotionEvent.ACTION_UP && listener != null) listener.onSeek(fraction);
+        if ((live || action == MotionEvent.ACTION_UP) && listener != null) listener.onSeek(fraction);
         return true;
     }
 }

@@ -1,0 +1,324 @@
+package dev.bspwn.launcher;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.widget.Toast;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/** The settings windows. Every change is saved at once and the home screen rebuilt. */
+final class SettingsMenu {
+    static final int PICK_WALLPAPER = 2;
+    static final String[] MEDIA_ICONS = {"symbols", "ascii", "boxed"};
+    private static final String[][] WIDGETS = {
+            {"clock", "clock"}, {"date", "date"}, {"battery", "battery"},
+            {"weather", "weather"}, {"lamp", "lamp"}, {"media", "audio controls"}, {"dots", "page dots"},
+    };
+
+    private final Main activity;
+
+    SettingsMenu(Main activity) {
+        this.activity = activity;
+    }
+
+    Dialog main() {
+        Theme t = activity.theme;
+        Tui w = new Tui(activity, t, "Settings");
+        w.item("theme .......... " + shown(t.name()), () -> open(themes()));
+        w.item("colours ........ >", () -> open(colours()));
+        w.item("wallpaper ...... >", () -> open(wallpaper()));
+        w.item("widgets ........ >", () -> open(widgets()));
+        w.item("arrange ........ >", () -> open(arrange()));
+        String icons = t.prefs.getString("mediaIcons", MEDIA_ICONS[0]);
+        w.item("audio icons .... " + Palette.title(icons), () -> {
+            int next = 0;
+            for (int i = 0; i < MEDIA_ICONS.length; i++) {
+                if (MEDIA_ICONS[i].equals(icons)) next = (i + 1) % MEDIA_ICONS.length;
+            }
+            t.prefs.edit().putString("mediaIcons", MEDIA_ICONS[next]).apply();
+            apply("main");
+        });
+        String appIcons = t.prefs.getString("icons", AppIcons.STYLES[0]);
+        w.item("app icons ...... " + Palette.title(appIcons), () -> open(appIcons()));
+        String marks = t.prefs.getString("marks", Marks.STYLES[0]);
+        w.item("notif marks .... " + Palette.title(marks), () -> open(marks()));
+        if (!MediaBar.allowed(activity)) {
+            w.item("grant notification access >", () -> activity.startActivity(
+                    new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+        }
+        if (t.on("weather")) w.item("weather place .. >", activity::askPlace);
+        w.item("[ close ]", () -> {});
+        return w.show();
+    }
+
+    private Dialog arrange() {
+        Tui w = new Tui(activity, activity.theme, "Arrange indicators");
+        Pins order = indicators();
+        w.note("Left to right. Tap to move.");
+        for (int i = 0; i < order.ids().size(); i++) {
+            String name = order.ids().get(i);
+            w.item((i + 1) + ". " + name + (activity.theme.on(name) ? "" : " (off)"),
+                    () -> open(move(name)));
+        }
+        w.item("< back", () -> open(main()));
+        return w.show();
+    }
+
+    private Dialog move(String name) {
+        Tui w = new Tui(activity, activity.theme, Palette.title(name));
+        int at = indicators().ids().indexOf(name);
+        if (at > 0) w.item("[<] move left", () -> shift(name, -1));
+        if (at < StatusRow.INDICATORS.length - 1) w.item("[>] move right", () -> shift(name, 1));
+        w.item("< back", () -> open(arrange()));
+        return w.show();
+    }
+
+    private Pins indicators() {
+        return Pins.order(activity.theme.prefs.getString("order", ""), StatusRow.INDICATORS);
+    }
+
+    private void shift(String name, int by) {
+        Pins order = indicators();
+        order.move(name, by);
+        activity.theme.prefs.edit().putString("order", order.save()).apply();
+        apply("arrange");
+    }
+
+    private Dialog appIcons() {
+        Tui w = new Tui(activity, activity.theme, "App icons");
+        String current = activity.theme.prefs.getString("icons", AppIcons.STYLES[0]);
+        for (String style : AppIcons.STYLES) {
+            w.item((style.equals(current) ? "(*) " : "( ) ") + style, () -> {
+                activity.theme.prefs.edit().putString("icons", style).apply();
+                apply("icons");
+            });
+        }
+        w.item("< back", () -> open(main()));
+        return w.show();
+    }
+
+    private Dialog marks() {
+        Tui w = new Tui(activity, activity.theme, "Notification marks");
+        String current = activity.theme.prefs.getString("marks", Marks.STYLES[0]);
+        for (String style : Marks.STYLES) {
+            String sample = style.equals("off") ? "Off"
+                    : Marks.before(style, 20) + "Messages" + Marks.after(style, 20);
+            w.item((style.equals(current) ? "(*) " : "( ) ") + sample, () -> {
+                activity.theme.prefs.edit().putString("marks", style).apply();
+                apply("marks");
+            });
+        }
+        w.note("Marked apps move to the top.");
+        w.item("< back", () -> open(main()));
+        return w.show();
+    }
+
+    /** Built-in names are capitalised; the user's own are shown as typed. */
+    private String shown(String theme) {
+        return saved().names().contains(theme) ? theme : Palette.title(theme);
+    }
+
+    private Saved saved() {
+        return new Saved(activity.theme.prefs.getString("saved", ""));
+    }
+
+    private Dialog themes() {
+        Tui w = new Tui(activity, activity.theme, "Theme");
+        Saved own = saved();
+        List<String> names = new ArrayList<>(own.names());
+        names.addAll(Arrays.asList(Palette.NAMES));
+        for (String name : names) {
+            boolean current = name.equals(activity.theme.name());
+            w.exact((current ? "(*) " : "( ) ") + shown(name), () -> {
+                // switching drops unsaved colours, so ask first
+                if (activity.theme.modified()) open(keep(name));
+                else use(name);
+            });
+        }
+        if (!own.names().isEmpty()) w.item("delete a saved theme >", () -> open(delete()));
+        w.item("< back", () -> open(main()));
+        return w.show();
+    }
+
+    private void use(String name) {
+        SharedPreferences.Editor edit = activity.theme.prefs.edit().putString("theme", name);
+        for (int i = 0; i < Palette.ROLES.length; i++) edit.remove("colour" + i);
+        edit.apply();
+        apply("themes");
+    }
+
+    private Dialog keep(String next) {
+        Tui w = new Tui(activity, activity.theme, "Save your colours?");
+        w.note("You changed colours and have not saved them.");
+        w.item("save them first >", () -> open(saveAs(saved().nextName(), next)));
+        w.item("discard and switch", () -> use(next));
+        w.item("cancel", () -> open(themes()));
+        return w.show();
+    }
+
+    /** Saves the colours on screen; then switches to "next", or stays on the new theme. */
+    private Dialog saveAs(String suggestion, String next) {
+        Tui w = new Tui(activity, activity.theme, "Save theme");
+        w.input(suggestion, "name", name -> {
+            Saved own = saved();
+            String refusal = own.refusal(name);
+            if (refusal != null) {
+                toast(refusal);
+                open(saveAs(name, next));
+                return;
+            }
+            int[] colours = new int[Palette.ROLES.length];
+            for (int i = 0; i < colours.length; i++) colours[i] = activity.theme.colour(i);
+            own.put(name, colours);
+            activity.theme.prefs.edit().putString("saved", own.text()).apply();
+            toast("Saved as " + name);
+            use(next == null ? name : next);
+        });
+        w.item("cancel", () -> open(next == null ? colours() : themes()));
+        return w.show();
+    }
+
+    private Dialog delete() {
+        Tui w = new Tui(activity, activity.theme, "Delete a saved theme");
+        for (String name : saved().names()) {
+            w.exact("[x] " + name, () -> open(confirmDelete(name)));
+        }
+        w.item("< back", () -> open(themes()));
+        return w.show();
+    }
+
+    private Dialog confirmDelete(String name) {
+        Tui w = new Tui(activity, activity.theme, "Delete " + name + "?");
+        w.item("yes, delete it", () -> {
+            Saved own = saved();
+            boolean current = name.equals(activity.theme.name());
+            // keep what is on screen: it stays as unsaved colours over the default theme
+            SharedPreferences.Editor edit = activity.theme.prefs.edit();
+            if (current) {
+                edit.putString("theme", Palette.NAMES[0]);
+                for (int i = 0; i < Palette.ROLES.length; i++) {
+                    edit.putInt("colour" + i, activity.theme.colour(i));
+                }
+            }
+            own.remove(name);
+            edit.putString("saved", own.text()).apply();
+            apply("themes");
+        });
+        w.item("cancel", () -> open(delete()));
+        return w.show();
+    }
+
+    private Dialog colours() {
+        Tui w = new Tui(activity, activity.theme, "Colours");
+        for (int i = 0; i < Palette.ROLES.length; i++) {
+            int role = i;
+            String value = Palette.hex(activity.theme.colour(role));
+            w.item(Palette.ROLES[role] + ": " + value, () -> open(pick(role)));
+        }
+        if (activity.theme.modified()) {
+            w.item("save as theme >", () -> open(saveAs(saved().nextName(), null)));
+        } else {
+            w.note("Change a colour to save your own theme.");
+        }
+        w.item("< back", () -> open(main()));
+        return w.show();
+    }
+
+    private Dialog pick(int role) {
+        Tui w = new Tui(activity, activity.theme, Palette.title(Palette.ROLES[role]));
+        Picker picker = new Picker(activity, activity.theme, role);
+        w.view(picker);
+        w.item("[ use this colour ]", () -> {
+            activity.theme.prefs.edit().putInt("colour" + role, picker.colour()).apply();
+            apply("colours");
+        });
+        w.item("type a hex code >", () -> open(colour(role, Palette.hex(picker.colour()))));
+        w.item("< back", () -> open(colours()));
+        return w.show();
+    }
+
+    private Dialog colour(int role, String value) {
+        Tui w = new Tui(activity, activity.theme, Palette.title(Palette.ROLES[role]));
+        w.input(value, "#rrggbb", text -> {
+            Integer colour = Palette.parse(text);
+            if (colour == null) {
+                toast("Not a colour: use six hex digits, like #1d2024");
+                open(colour(role, text));
+                return;
+            }
+            activity.theme.prefs.edit().putInt("colour" + role, colour).apply();
+            apply("colours");
+        });
+        w.item("< back", () -> open(colours()));
+        return w.show();
+    }
+
+    private Dialog wallpaper() {
+        Tui w = new Tui(activity, activity.theme, "Wallpaper");
+        w.item("choose a picture...", () -> {
+            Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+            try {
+                activity.startActivityForResult(pick, PICK_WALLPAPER);
+            } catch (ActivityNotFoundException e) {
+                toast("No file picker on this phone");
+            }
+        });
+        if (Wallpaper.file(activity).exists()) {
+            int shade = activity.theme.prefs.getInt("shade", 40);
+            w.item("shade: " + shade + "%", () -> {
+                activity.theme.prefs.edit().putInt("shade", (shade + 20) % 100).apply();
+                apply("wallpaper");
+            });
+            w.item("remove picture", () -> {
+                if (!Wallpaper.file(activity).delete()) toast("Could not remove the picture");
+                apply("wallpaper");
+            });
+        }
+        w.item("< back", () -> open(main()));
+        return w.show();
+    }
+
+    private Dialog widgets() {
+        Tui w = new Tui(activity, activity.theme, "Widgets");
+        for (String[] widget : WIDGETS) {
+            boolean on = activity.theme.on(widget[0]);
+            w.item((on ? "[x] " : "[ ] ") + widget[1], () -> {
+                activity.theme.prefs.edit().putBoolean(widget[0], !on).apply();
+                apply("widgets");
+            });
+        }
+        w.item("< back", () -> open(main()));
+        return w.show();
+    }
+
+    /** Opens the named window; used again after the screen is rebuilt. */
+    void show(String name) {
+        switch (name) {
+            case "themes": open(themes()); break;
+            case "marks": open(marks()); break;
+            case "icons": open(appIcons()); break;
+            case "arrange": open(arrange()); break;
+            case "colours": open(colours()); break;
+            case "wallpaper": open(wallpaper()); break;
+            case "widgets": open(widgets()); break;
+            default: open(main());
+        }
+    }
+
+    private void open(Dialog d) {
+        activity.track(d);
+    }
+
+    private void apply(String reopen) {
+        activity.rebuild(reopen);
+    }
+
+    private void toast(String message) {
+        Toast.makeText(activity, message, Toast.LENGTH_LONG).show();
+    }
+}

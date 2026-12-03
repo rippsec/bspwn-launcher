@@ -1,6 +1,16 @@
 package dev.bspwn.launcher;
 
-import android.app.AlertDialog;
+import android.Manifest;
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.os.Bundle;
+import android.os.Looper;
+import android.view.View;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -9,7 +19,6 @@ import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.os.BatteryManager;
 import android.view.Gravity;
-import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -25,27 +34,44 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * Battery and current weather on one line. The city is typed by the user (no
- * location permission). Weather comes from open-meteo.com and is fetched only
- * when the launcher is shown and the last reading is older than MAX_AGE.
+ * Battery and current weather on one line. The place is the phone's approximate
+ * location, or a city typed by the user. Weather comes from open-meteo.com and is
+ * fetched only when the launcher is shown and the last reading is older than MAX_AGE.
  */
 final class StatusRow extends LinearLayout {
     private static final long MAX_AGE = 30 * 60 * 1000;
     private static final long TOO_OLD = 3 * 60 * 60 * 1000;
+    private static final long LOCATE_TIMEOUT = 20 * 1000;
+    static final int LOCATION_REQUEST = 1;
+    private static final String LOCATION = Manifest.permission.ACCESS_COARSE_LOCATION;
 
     private final SharedPreferences prefs;
     private final TextView batteryIcon, battery, weatherIcon, weather;
     private boolean listening, fetching;
+    /** Why the location could not be read, or null. */
+    private String problem;
+    private LocationListener waiting;
+    private Runnable timeout;
 
     private final BroadcastReceiver power = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { drawBattery(i); }
     };
 
-    StatusRow(Context c, Typeface font, int color) {
+    private final Theme theme;
+    private final boolean showBattery, showWeather;
+    static final String[] INDICATORS = {"battery", "weather", "lamp"};
+    private Lamp lamp;
+
+    StatusRow(Context c, Theme theme) {
         super(c);
+        this.theme = theme;
+        showBattery = theme.on("battery");
+        showWeather = theme.on("weather");
+        Typeface font = theme.mono;
+        int color = theme.dim;
         setGravity(Gravity.CENTER);
         prefs = c.getSharedPreferences("weather", Context.MODE_PRIVATE);
-        Typeface icons = Typeface.createFromAsset(c.getAssets(), "icons.ttf");
+        Typeface icons = theme.icons;
         batteryIcon = label(icons, color);
         battery = label(font, color);
         weatherIcon = label(icons, color);
@@ -60,19 +86,41 @@ final class StatusRow extends LinearLayout {
         batteryIcon.setMinWidth(box);
         weatherIcon.setMinWidth(box);
         battery.setPadding(0, 0, box / 4, 0);
-        weather.setPadding(0, 0, 0, 0);
-        addView(batteryIcon);
-        addView(battery);
-        TextView separator = label(font, color);
-        separator.setText("|");
-        addView(separator);
-        addView(weatherIcon);
-        addView(weather);
-        weather.setOnClickListener(v -> askCity());
-        weatherIcon.setOnClickListener(v -> askCity());
+        weather.setPadding(0, 0, box / 4, 0);
+        // in the order chosen in settings, with a bar between neighbours
+        for (String name : Pins.order(theme.prefs.getString("order", ""), INDICATORS).ids()) {
+            if (!theme.on(name) || (name.equals("lamp") && !Lamp.available(c))) continue;
+            if (getChildCount() > 0) {
+                TextView separator = label(font, color);
+                separator.setText("|");
+                addView(separator);
+            }
+            if (name.equals("battery")) {
+                addView(batteryIcon);
+                addView(battery);
+            } else if (name.equals("weather")) {
+                addView(weatherIcon);
+                addView(weather);
+            } else {
+                TextView button = label(icons, color);
+                button.setTextSize(20);
+                button.setPadding(0, 0, 0, 0);
+                button.setMinWidth(box + box / 2);
+                lamp = new Lamp(c, theme, button);
+                addView(button);
+            }
+        }
+        for (View v : new View[] {weatherIcon, weather}) {
+            v.setOnClickListener(x -> tapWeather());
+            v.setOnLongClickListener(x -> {
+                askCity();
+                return true;
+            });
+        }
     }
 
     void start() {
+        if (lamp != null) lamp.start();
         Intent now = getContext().registerReceiver(power, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         listening = true;
         if (now != null) drawBattery(now);
@@ -81,8 +129,30 @@ final class StatusRow extends LinearLayout {
     }
 
     void stop() {
+        if (lamp != null) lamp.stop();
         if (listening) getContext().unregisterReceiver(power);
         listening = false;
+        if (waiting != null) {
+            stopLocating();
+            fetching = false;
+        }
+    }
+
+    /** The answer to the location prompt, passed on by the activity. */
+    void onLocationAnswer(boolean granted) {
+        if (!granted) {
+            toast("No location access. Long-press the weather to type a city instead.");
+        }
+        drawWeather();
+        refresh();
+    }
+
+    private boolean manual() {
+        return prefs.contains("city");
+    }
+
+    private boolean allowed() {
+        return getContext().checkSelfPermission(LOCATION) == PackageManager.PERMISSION_GRANTED;
     }
 
     private void drawBattery(Intent i) {
@@ -102,8 +172,12 @@ final class StatusRow extends LinearLayout {
     private void drawWeather() {
         weatherIcon.setText("");
         weather.setContentDescription(null);
-        if (!prefs.contains("city")) {
-            weather.setText("set city");
+        if (!manual() && !allowed()) {
+            weather.setText("enable weather");
+            return;
+        }
+        if (!manual() && problem != null) {
+            weather.setText("no location");
             return;
         }
         long age = System.currentTimeMillis() - prefs.getLong("at", 0);
@@ -119,10 +193,89 @@ final class StatusRow extends LinearLayout {
     }
 
     private void refresh() {
-        if (fetching || !prefs.contains("city")) return;
+        if (!showWeather || fetching || !(manual() || allowed())) return;
         if (System.currentTimeMillis() - prefs.getLong("at", 0) < MAX_AGE) return;
         fetching = true;
+        problem = null;
         drawWeather();
+        if (manual()) fetch();
+        else locate();
+    }
+
+    /** A recent known position if there is one, otherwise asks for a single fix. */
+    private void locate() {
+        LocationManager manager =
+                (LocationManager) getContext().getSystemService(Context.LOCATION_SERVICE);
+        try {
+            Location newest = null;
+            for (String provider : manager.getProviders(true)) {
+                Location l = manager.getLastKnownLocation(provider);
+                if (l != null && (newest == null || l.getTime() > newest.getTime())) newest = l;
+            }
+            if (newest != null && System.currentTimeMillis() - newest.getTime() < MAX_AGE) {
+                located(newest);
+                return;
+            }
+            Location fallback = newest;
+            String provider = manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+                    ? LocationManager.NETWORK_PROVIDER
+                    : manager.isProviderEnabled("fused") ? "fused" : null;
+            if (provider == null) {
+                located(fallback);
+                return;
+            }
+            // all four methods are needed: before Android 11 none had a default
+            waiting = new LocationListener() {
+                @Override public void onLocationChanged(Location l) {
+                    stopLocating();
+                    located(l);
+                }
+                @Override public void onStatusChanged(String p, int status, Bundle extras) {}
+                @Override public void onProviderEnabled(String p) {}
+                @Override public void onProviderDisabled(String p) {}
+            };
+            timeout = () -> {
+                stopLocating();
+                located(fallback);
+            };
+            manager.requestSingleUpdate(provider, waiting, Looper.getMainLooper());
+            postDelayed(timeout, LOCATE_TIMEOUT);
+        } catch (SecurityException | IllegalArgumentException e) {
+            stopLocating();
+            fetching = false;
+            problem = "Location failed: " + e.getMessage();
+            drawWeather();
+        }
+    }
+
+    private void stopLocating() {
+        if (waiting != null) {
+            ((LocationManager) getContext().getSystemService(Context.LOCATION_SERVICE))
+                    .removeUpdates(waiting);
+        }
+        removeCallbacks(timeout);
+        waiting = null;
+    }
+
+    /** Keeps one decimal only (about 10 km): enough for weather. */
+    private void located(Location l) {
+        if (manual()) { // a city was typed while we were waiting
+            fetching = false;
+            refresh();
+            return;
+        }
+        if (l == null) {
+            fetching = false;
+            problem = "No location. Turn location on, or long-press to type a city.";
+            drawWeather();
+            return;
+        }
+        prefs.edit().putString("lat", String.format(Locale.ROOT, "%.1f", l.getLatitude()))
+                .putString("lon", String.format(Locale.ROOT, "%.1f", l.getLongitude())).apply();
+        fetch();
+    }
+
+    private void fetch() {
         String lat = prefs.getString("lat", ""), lon = prefs.getString("lon", "");
         new Thread(() -> {
             try {
@@ -133,7 +286,7 @@ final class StatusRow extends LinearLayout {
                 int code = now.getInt("weather_code");
                 post(() -> {
                     fetching = false;
-                    // the city may have been changed while this was loading
+                    // the place may have been changed while this was loading
                     if (lat.equals(prefs.getString("lat", ""))) {
                         prefs.edit().putFloat("temp", temp).putInt("code", code)
                                 .putLong("at", System.currentTimeMillis()).apply();
@@ -151,18 +304,60 @@ final class StatusRow extends LinearLayout {
         }).start();
     }
 
-    private void askCity() {
-        EditText input = new EditText(getContext());
-        input.setSingleLine(true);
-        input.setHint("City name");
-        input.setText(prefs.getString("city", ""));
-        new AlertDialog.Builder(getContext())
-                .setTitle("Weather city")
-                .setMessage("Sent to open-meteo.com to look up the weather.")
-                .setView(input)
-                .setPositiveButton("OK", (d, w) -> findCity(input.getText().toString().trim()))
-                .setNegativeButton("Cancel", null)
+    /** Allow location first; after that a tap opens the phone's weather app. */
+    private void tapWeather() {
+        if (!manual() && !allowed()) {
+            ((Activity) getContext()).requestPermissions(new String[] {LOCATION}, LOCATION_REQUEST);
+        } else if (!manual() && problem != null) {
+            toast(problem);
+            refresh();
+        } else {
+            openWeatherApp();
+        }
+    }
+
+    private void openWeatherApp() {
+        PackageManager pm = getContext().getPackageManager();
+        Intent open = Intent.makeMainSelectorActivity(
+                Intent.ACTION_MAIN, "android.intent.category.APP_WEATHER");
+        if (pm.resolveActivity(open, 0) == null) {
+            // few apps declare that category: look for one that calls itself weather
+            open = null;
+            Intent all = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            for (ResolveInfo r : pm.queryIntentActivities(all, 0)) {
+                String name = r.activityInfo.packageName + " " + r.loadLabel(pm);
+                if (name.toLowerCase(Locale.ROOT).contains("weather")) {
+                    open = pm.getLaunchIntentForPackage(r.activityInfo.packageName);
+                    break;
+                }
+            }
+        }
+        if (open == null) {
+            toast("No weather app found. Long-press to change the place.");
+            return;
+        }
+        try {
+            getContext().startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (ActivityNotFoundException | SecurityException e) {
+            toast("Cannot open the weather app: " + e.getMessage());
+        }
+    }
+
+    void askCity() {
+        new Tui(getContext(), theme, "Weather place")
+                .note("A city is sent to open-meteo.com to look up the weather.")
+                .input(prefs.getString("city", ""), "city name", this::findCity)
+                .item("[@] use my location", this::useLocation)
+                .item("[x] cancel", () -> {})
                 .show();
+    }
+
+    private void useLocation() {
+        prefs.edit().clear().apply();
+        problem = null;
+        drawWeather();
+        if (allowed()) refresh();
+        else tapWeather();
     }
 
     private void findCity(String name) {

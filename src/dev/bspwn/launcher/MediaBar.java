@@ -35,6 +35,8 @@ final class MediaBar extends LinearLayout {
     private final List<MediaController> watched = new ArrayList<>();
     private MediaController current;
     private boolean listening;
+    private final boolean symbols;
+    private final String playText, pauseText;
 
     private final MediaController.Callback changed = new MediaController.Callback() {
         @Override public void onPlaybackStateChanged(PlaybackState state) { draw(); }
@@ -44,8 +46,16 @@ final class MediaBar extends LinearLayout {
 
     private final MediaSessionManager.OnActiveSessionsChangedListener list = this::watch;
 
-    MediaBar(Context c, Typeface font, int fg, int dim, int line) {
+    MediaBar(Context c, Theme theme) {
         super(c);
+        Typeface font = theme.mono;
+        int fg = theme.fg, dim = theme.dim, line = theme.line;
+        String style = c.getSharedPreferences("ui", Context.MODE_PRIVATE)
+                .getString("mediaIcons", SettingsMenu.MEDIA_ICONS[0]);
+        symbols = style.equals("symbols");
+        boolean boxed = style.equals("boxed");
+        pauseText = symbols ? Format.glyph(0xF03E4) : boxed ? "[||]" : "||";
+        playText = symbols ? Format.glyph(0xF040A) : boxed ? "[ >]" : ">";
         setOrientation(VERTICAL);
         sessions = (MediaSessionManager) c.getSystemService(Context.MEDIA_SESSION_SERVICE);
         listener = new ComponentName(c, MediaAccess.class);
@@ -59,7 +69,8 @@ final class MediaBar extends LinearLayout {
         progress.setGravity(Gravity.CENTER_VERTICAL);
         elapsed = label(font, 12, dim);
         total = label(font, 12, dim);
-        bar = new SeekBar(c, fg, line);
+        int[] ends = theme.barColours();
+        bar = new SeekBar(c, ends[0], ends[1]);
         LayoutParams middle = new LayoutParams(0, -1, 1);
         middle.leftMargin = middle.rightMargin = dp(10);
         progress.addView(elapsed);
@@ -74,12 +85,13 @@ final class MediaBar extends LinearLayout {
 
         buttons = new LinearLayout(c);
         buttons.setGravity(Gravity.CENTER);
-        Typeface icons = Typeface.createFromAsset(c.getAssets(), "icons.ttf");
-        previous = label(icons, 26, fg);
-        play = label(icons, 26, fg);
-        next = label(icons, 26, fg);
-        previous.setText(Format.glyph(0xF04AE));
-        next.setText(Format.glyph(0xF04AD));
+        Typeface keys = symbols ? theme.icons : font;
+        int size = symbols ? 26 : 18;
+        previous = label(keys, size, fg);
+        play = label(keys, size, fg);
+        next = label(keys, size, fg);
+        previous.setText(symbols ? Format.glyph(0xF04AE) : boxed ? "[<<]" : "<<");
+        next.setText(symbols ? Format.glyph(0xF04AD) : boxed ? "[>>]" : ">>");
         previous.setContentDescription("Previous");
         next.setContentDescription("Next");
         for (TextView b : new TextView[] {previous, play, next}) {
@@ -103,7 +115,7 @@ final class MediaBar extends LinearLayout {
 
     /** Call when the launcher becomes visible. */
     void start() {
-        if (!allowed()) {
+        if (!allowed(getContext())) {
             watch(null);
             buttons.setVisibility(INVISIBLE);
             progress.setVisibility(INVISIBLE);
@@ -126,9 +138,10 @@ final class MediaBar extends LinearLayout {
         current = null;
     }
 
-    private boolean allowed() {
+    static boolean allowed(Context c) {
+        ComponentName listener = new ComponentName(c, MediaAccess.class);
         String enabled = Settings.Secure.getString(
-                getContext().getContentResolver(), "enabled_notification_listeners");
+                c.getContentResolver(), "enabled_notification_listeners");
         if (enabled == null) return false;
         for (String name : enabled.split(":")) {
             if (listener.equals(ComponentName.unflattenFromString(name))) return true;
@@ -172,7 +185,7 @@ final class MediaBar extends LinearLayout {
         CharSequence artist = m == null ? null : m.getText(MediaMetadata.METADATA_KEY_ARTIST);
         if (TextUtils.isEmpty(song)) song = appName(current.getPackageName());
         title.setText(TextUtils.isEmpty(artist) ? song : song + " - " + artist);
-        play.setText(Format.glyph(playing(current) ? 0xF03E4 : 0xF040A));
+        play.setText(playing(current) ? pauseText : playText);
         play.setContentDescription(playing(current) ? "Pause" : "Play");
         drawProgress();
     }
@@ -212,7 +225,7 @@ final class MediaBar extends LinearLayout {
 
     /** Tapping the title opens the player, or the access settings if not yet allowed. */
     private void openPlayer() {
-        Intent i = !allowed()
+        Intent i = !allowed(getContext())
                 ? new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
                 : current == null ? null
                 : getContext().getPackageManager().getLaunchIntentForPackage(current.getPackageName());
