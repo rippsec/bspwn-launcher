@@ -771,18 +771,6 @@ public final class Main extends Activity {
         });
         tool(book, Format.glyph(983443), "Save to notebook").setOnClickListener(v -> notebook.save());
         tool(book, Format.glyph(985134), "Open notebook").setOnClickListener(v -> notebook.open());
-        TextView smaller = tool(book, Format.glyph(983924), "Smaller");
-        TextView larger = tool(book, Format.glyph(984085), "Larger");
-        View.OnClickListener resize = v -> {
-            int height = sketchHeight() + dp(v == larger ? 50 : -50);
-            int most = getResources().getDisplayMetrics().heightPixels - dp(200);
-            height = Math.max(dp(120), Math.min(most, height));
-            theme.prefs.edit().putInt("sketchHeight", height).apply();
-            canvas.height = height;
-            pad.setLayoutParams(canvas);
-        };
-        smaller.setOnClickListener(resize);
-        larger.setOnClickListener(resize);
         tool(book, Format.glyph(983699), "Full screen").setOnClickListener(v -> {
             stay = true;
             startActivity(new Intent(this, SketchActivity.class));

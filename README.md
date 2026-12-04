@@ -13,7 +13,7 @@ Plain Java, no libraries, no background work of its own. Android 5.0 or newer.
 - **Hold a widget** to make it bigger or smaller, move it up or down, or remove it; changes show as you tap.
   Widgets are evenly spaced; add **gap** widgets (as many as you like) where you want more room.
 - **Android widgets** of installed apps can be placed in blank spaces (*Widgets here*, *Android widget*).
-- **Sketch pad** widget (draw right in the space, with its own eraser button, resize with - and +, or go full screen. The sketch in a space starts locked: read only, so nothing draws or erases (tap the padlock), and a
+- **Sketch pad** widget (draw right in the space, with its own eraser button, resize it by holding its buttons, or go full screen. The sketch in a space starts locked: read only, so nothing draws or erases (tap the padlock), and a
   notebook keeps named sketches on the phone): pen, lines, boxes, arrows, eraser, undo; saved as you draw, exportable as PNG.
 - **Backup:** export spaces, look, pinned apps, renames and wallpaper to a file and import it on another phone.
   Imports are strictly checked and shown first. Android widgets are set up again with one tap each.
