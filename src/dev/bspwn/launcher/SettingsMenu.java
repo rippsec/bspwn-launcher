@@ -34,6 +34,8 @@ final class SettingsMenu {
         w.item("colours ........ >", () -> open(colours()));
         w.item("wallpaper ...... >", () -> open(wallpaper()));
         w.item("widgets ........ >", () -> open(widgets()));
+        w.item("lines & frames . >", () -> open(lines()));
+        w.item("web search ..... >", () -> open(webSearch()));
         w.item("arrange ........ >", () -> open(arrange()));
         String icons = t.prefs.getString("mediaIcons", MEDIA_ICONS[0]);
         w.item("audio icons .... " + Palette.title(icons), () -> {
@@ -64,6 +66,38 @@ final class SettingsMenu {
         if (t.on("weather")) w.item("weather place .. >", activity::askPlace);
         w.item("[ close ]", () -> {});
         return w.show();
+    }
+
+    private Dialog lines() {
+        Tui w = new Tui(activity, activity.theme, "Lines & frames");
+        toggle(w, "widgetFrames", "frames around widgets", false, "lines");
+        toggle(w, "pinnedFrame", "frame around pinned apps", true, "lines");
+        toggle(w, "pinnedLines", "lines between pinned apps", true, "lines");
+        toggle(w, "listLines", "lines in the app list", false, "lines");
+        w.item("< back", () -> open(main()));
+        return w.show();
+    }
+
+    private Dialog webSearch() {
+        Tui w = new Tui(activity, activity.theme, "Web search");
+        toggle(w, "webPage", "search page left of home", true, "web");
+        String current = activity.theme.prefs.getString("engine", Web.ENGINES[0]);
+        for (String engine : Web.ENGINES) {
+            w.item((engine.equals(current) ? "(*) " : "( ) ") + engine, () -> {
+                activity.theme.prefs.edit().putString("engine", engine).apply();
+                apply("web");
+            });
+        }
+        w.item("< back", () -> open(main()));
+        return w.show();
+    }
+
+    private void toggle(Tui w, String key, String name, boolean unset, String reopen) {
+        boolean on = activity.theme.prefs.getBoolean(key, unset);
+        w.item((on ? "[x] " : "[ ] ") + name, () -> {
+            activity.theme.prefs.edit().putBoolean(key, !on).apply();
+            apply(reopen);
+        });
     }
 
     private Dialog arrange() {
@@ -398,6 +432,8 @@ final class SettingsMenu {
         switch (name) {
             case "themes": open(themes()); break;
             case "marks": open(marks()); break;
+            case "lines": open(lines()); break;
+            case "web": open(webSearch()); break;
             case "font": open(choose("font", "Font", Theme.FONTS)); break;
             case "backing": open(choose("backing", "Text style", Theme.BACKINGS)); break;
             case "icons": open(appIcons()); break;

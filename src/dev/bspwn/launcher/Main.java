@@ -13,6 +13,7 @@ import android.content.pm.ResolveInfo;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.LayerDrawable;
 import android.os.Build;
@@ -28,6 +29,7 @@ import android.text.style.ForegroundColorSpan;
 import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.text.Editable;
+import android.text.InputType;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.Log;
@@ -130,6 +132,9 @@ public final class Main extends Activity {
     private StatusRow status;
     private Pager pager;
     private LinearLayout pinned;
+    /** The home page's position: 1 when the web search page is before it. */
+    private int home;
+    private EditText web;
     private Tray tray;
     /** Fills the space behind the navigation buttons (and the keyboard). */
     private View below;
@@ -170,14 +175,21 @@ public final class Main extends Activity {
             root.addView(tray, new LinearLayout.LayoutParams(-1, dp(32)));
         }
         pager = new Pager(this);
+        web = null;
+        home = 0;
+        if (theme.prefs.getBoolean("webPage", true)) {
+            pager.addView(webPage());
+            home = 1;
+        }
         pager.addView(homePage());
         personal = new Drawer(false);
         work = new Drawer(true);
         pager.addView(drawerPage(personal));
         pager.listener = page -> {
             drawDots(page);
-            if (page == 0) resetDrawers();
-            else openKeyboard(page == 1 ? personal : work);
+            if (page == home) resetDrawers();
+            else if (page < home) openKeyboard(web);
+            else openKeyboard((page == home + 1 ? personal : work).search);
         };
         root.addView(pager, new LinearLayout.LayoutParams(-1, 0, 1));
         dots = text("", 14, theme.dim);
@@ -202,7 +214,8 @@ public final class Main extends Activity {
             }
             return insets;
         });
-        drawDots(0);
+        pager.show(home, false);
+        drawDots(home);
         setContentView(root);
 
         launcher.registerCallback(packages);
@@ -296,7 +309,7 @@ public final class Main extends Activity {
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         closeWindow();
-        pager.show(0, true);
+        pager.show(home, true);
         resetDrawers();
     }
 
@@ -332,13 +345,13 @@ public final class Main extends Activity {
         if (tray != null) tray.stop();
         if (media != null) media.stop();
         MediaAccess.watcher = null;
-        pager.show(0, false);
+        pager.show(home, false);
         resetDrawers();
     }
 
     /** A launcher never exits: back returns to the clock. */
     @Override public void onBackPressed() {
-        pager.show(0, true);
+        pager.show(home, true);
     }
 
     private View homePage() {
@@ -354,7 +367,9 @@ public final class Main extends Activity {
             homeNotices = text("", 15, theme.dim);
             homeNotices.setGravity(Gravity.CENTER);
             homeNotices.setMinHeight(dp(48));
-            homeNotices.setBackground(boxed(theme.pressable()));
+            Drawable box = theme.widgetBox();
+            homeNotices.setBackground(box == null ? theme.pressable()
+                    : new LayerDrawable(new Drawable[] {box, theme.pressable()}));
             homeNotices.setOnClickListener(v -> showNotices());
             LinearLayout.LayoutParams top = new LinearLayout.LayoutParams(-1, -2);
             top.topMargin = dp(20);
@@ -365,14 +380,15 @@ public final class Main extends Activity {
         time.setOrientation(LinearLayout.VERTICAL);
         if (theme.on("clock")) time.addView(clock("HH:mm", "h:mm", 56, theme.fg));
         if (theme.on("date")) time.addView(clock("EEE, MMM d", "EEE, MMM d", 16, theme.dim));
-        time.setBackground(theme.panel());
+        time.setBackground(theme.widgetBox());
+        time.setPadding(0, dp(4), 0, dp(8));
         page.addView(time);
         status = null;
         if (theme.on("battery") || theme.on("weather") || theme.on("lamp")) {
             status = new StatusRow(this, theme);
             LinearLayout.LayoutParams under = new LinearLayout.LayoutParams(-1, -2);
             under.topMargin = dp(12);
-            status.setBackground(theme.panel());
+            status.setBackground(theme.widgetBox());
             page.addView(status, under);
         }
         media = null;
@@ -380,24 +396,79 @@ public final class Main extends Activity {
             media = new MediaBar(this, theme);
             LinearLayout.LayoutParams below = new LinearLayout.LayoutParams(-1, -2);
             below.topMargin = dp(12);
-            media.setBackground(theme.panel());
+            media.setBackground(theme.widgetBox());
+            media.setPadding(dp(8), 0, dp(8), 0);
             page.addView(media, below);
         }
         page.addView(new View(this), new LinearLayout.LayoutParams(-1, dp(32)));
         pinned = column();
-        pinned.setShowDividers(LinearLayout.SHOW_DIVIDER_MIDDLE);
+        pinned.setShowDividers(theme.prefs.getBoolean("pinnedLines", true)
+                ? LinearLayout.SHOW_DIVIDER_MIDDLE : LinearLayout.SHOW_DIVIDER_NONE);
         GradientDrawable divider = new GradientDrawable();
         divider.setColor(theme.line);
         divider.setSize(-1, dp(1));
         pinned.setDividerDrawable(divider);
         GradientDrawable box = new GradientDrawable();
-        box.setStroke(dp(1), theme.line);
+        if (theme.prefs.getBoolean("pinnedFrame", true)) box.setStroke(dp(1), theme.line);
         if (theme.panel() != null) box.setColor((theme.bg & 0x00ffffff) | 0xc8000000);
         pinned.setBackground(box);
         pinned.setPadding(dp(1), dp(1), dp(1), dp(1));
         page.addView(pinned);
         page.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
         return page;
+    }
+
+    /** Left of home: type, press search, and the browser opens. */
+    private View webPage() {
+        LinearLayout page = column();
+        page.setPadding(0, dp(24), 0, 0);
+        page.setBackgroundColor(theme.scrim());
+        web = new EditText(this);
+        web.setTypeface(theme.mono, Typeface.BOLD);
+        theme.style(web);
+        web.setTextSize(20);
+        web.setTextColor(theme.fg);
+        web.setHintTextColor(theme.fg);
+        web.setHint("Search the web  \u2315");
+        web.setBackground(null);
+        web.setSingleLine(true);
+        web.setPadding(dp(24), dp(18), dp(24), dp(14));
+        web.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT);
+        web.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        web.setOnEditorActionListener((v, action, event) -> {
+            searchWeb(web.getText().toString());
+            return true;
+        });
+        for (View v : new View[] {new View(this), web, new View(this)}) {
+            if (v == web) {
+                page.addView(v);
+            } else {
+                v.setBackgroundColor(theme.line);
+                page.addView(v, new LinearLayout.LayoutParams(-1, dp(1)));
+            }
+        }
+        String engine = theme.prefs.getString("engine", Web.ENGINES[0]);
+        TextView note = row();
+        note.setText("opens in your browser, using " + engine);
+        note.setSingleLine(false);
+        note.setTextSize(13);
+        note.setTextColor(theme.dim);
+        page.addView(note);
+        return page;
+    }
+
+    /** Hands the address to the default browser, like xdg-open. */
+    private void searchWeb(String typed) {
+        if (typed.trim().isEmpty()) return;
+        String engine = theme.prefs.getString("engine", Web.ENGINES[0]);
+        hideKeyboard();
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Web.address(engine, typed)))
+                    .addCategory(Intent.CATEGORY_BROWSABLE)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "No browser found: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
     }
 
     private View drawerPage(Drawer drawer) {
@@ -499,7 +570,12 @@ public final class Main extends Activity {
         drawer.adapter = adapter;
         drawer.list = list;
         list.setAdapter(adapter);
-        list.setDivider(null);
+        if (theme.prefs.getBoolean("listLines", false)) {
+            list.setDivider(new ColorDrawable(theme.line));
+            list.setDividerHeight(1); // one physical pixel
+        } else {
+            list.setDivider(null);
+        }
         list.setSelector(theme.pressable());
         list.setVerticalScrollBarEnabled(false);
         list.setOnItemClickListener((AdapterView<?> p, View v, int i, long id) -> {
@@ -556,12 +632,12 @@ public final class Main extends Activity {
     private void syncWorkPage() {
         boolean wanted = false;
         for (App a : apps) wanted |= a.work;
-        boolean present = pager.getChildCount() > 2;
+        boolean present = pager.getChildCount() > home + 2;
         if (wanted && !present) {
             if (work.page == null) drawerPage(work);
             pager.addView(work.page);
         } else if (!wanted && present) {
-            if (pager.page() == 2) pager.show(1, false);
+            if (pager.page() == home + 2) pager.show(home + 1, false);
             pager.removeView(work.page);
         }
         drawDots(pager.page());
@@ -724,7 +800,10 @@ public final class Main extends Activity {
         refilter();
         if (pins != null) drawPins();
         if (tray != null) tray.unread(unread(null).size());
-        if (homeNotices != null) drawHeading(homeNotices, unread(null).size(), null);
+        if (homeNotices != null) {
+            boolean any = !unread(null).isEmpty();
+            drawHeading(homeNotices, any, any ? "Notifications *" : "No Notifications");
+        }
     }
 
     private void refilter() {
@@ -749,7 +828,8 @@ public final class Main extends Activity {
 
         List<App> waiting = unread(d.work);
         boolean open = prefs.getBoolean("open:notifications", false);
-        drawHeading(d.notices, waiting.size(), open);
+        drawHeading(d.notices, !waiting.isEmpty(), (open ? "\u25be " : "\u25b8 ") + "Notifications"
+                + (waiting.isEmpty() ? "" : " [" + waiting.size() + "] *"));
         boolean allFolded = prefs.getBoolean("allFolded", false);
         d.fold.setText(Format.glyph(allFolded ? 984399 : 984398));
         d.fold.setContentDescription(allFolded ? "Open all groups" : "Close all groups");
@@ -820,27 +900,16 @@ public final class Main extends Activity {
         return waiting;
     }
 
-    /**
-     * "Notifications [2] *" in bold: highlighted while something is unread, dim
-     * otherwise. The arrow shows where it opens in place.
-     */
-    private void drawHeading(TextView v, int apps, Boolean open) {
-        String arrow = open == null ? "" : open ? "\u25be " : "\u25b8 ";
-        SpannableString s = new SpannableString(
-                arrow + "Notifications" + (apps > 0 ? " [" + apps + "] *" : ""));
-        if (apps > 0) {
+    /** Bold: highlighted with a red star while something is unread, dim otherwise. */
+    private void drawHeading(TextView v, boolean unread, String text) {
+        SpannableString s = new SpannableString(text);
+        if (unread) {
             int red = Palette.light(theme.bg) ? 0xffc62828 : 0xffff5f5f;
             s.setSpan(new ForegroundColorSpan(red), s.length() - 1, s.length(), 0);
         }
         v.setTypeface(theme.mono, Typeface.BOLD);
-        v.setTextColor(apps > 0 ? theme.accent : theme.dim);
+        v.setTextColor(unread ? theme.accent : theme.dim);
         v.setText(s);
-    }
-
-    /** Puts the chosen text box under a pressable background. */
-    private Drawable boxed(Drawable pressed) {
-        Drawable box = theme.panel();
-        return box == null ? pressed : new LayerDrawable(new Drawable[] {box, pressed});
     }
 
     /** The home screen's list of apps with unread notifications. */
@@ -947,7 +1016,7 @@ public final class Main extends Activity {
             if (app == null) {
                 row.setText("+");
                 row.setTextColor(theme.line);
-                row.setOnClickListener(v -> pager.show(1, true));
+                row.setOnClickListener(v -> pager.show(home + 1, true));
             } else {
                 row.setText(marked(app));
                 icon(row, app);
@@ -994,6 +1063,10 @@ public final class Main extends Activity {
 
     private void resetDrawers() {
         hideKeyboard();
+        if (web != null) {
+            web.setText("");
+            web.clearFocus();
+        }
         for (Drawer d : new Drawer[] {personal, work}) {
             if (d.search == null) continue;
             d.search.setText(""); // also re-sorts, so "most used" is current
@@ -1002,14 +1075,14 @@ public final class Main extends Activity {
         }
     }
 
-    /** Ready to type as soon as an app list is on screen. */
-    private void openKeyboard(Drawer d) {
-        d.search.post(() -> {
+    /** Ready to type as soon as a page with a text field is on screen. */
+    private void openKeyboard(EditText field) {
+        field.post(() -> {
             // the swipe may already have gone back by now
-            if (pager.page() == 0) return;
-            d.search.requestFocus();
+            if (pager.page() == home) return;
+            field.requestFocus();
             ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
-                    .showSoftInput(d.search, InputMethodManager.SHOW_IMPLICIT);
+                    .showSoftInput(field, InputMethodManager.SHOW_IMPLICIT);
         });
     }
 
@@ -1019,9 +1092,9 @@ public final class Main extends Activity {
     }
 
     private void drawDots(int page) {
-        dots.setBackgroundColor(page == 0 ? 0 : theme.scrim());
-        if (tray != null) tray.setBackgroundColor(page == 0 ? 0 : theme.scrim());
-        below.setBackgroundColor(page == 0 ? 0 : theme.scrim());
+        dots.setBackgroundColor(page == home ? 0 : theme.scrim());
+        if (tray != null) tray.setBackgroundColor(page == home ? 0 : theme.scrim());
+        below.setBackgroundColor(page == home ? 0 : theme.scrim());
         StringBuilder s = new StringBuilder();
         for (int i = 0; i < pager.getChildCount(); i++) {
             if (i > 0) s.append("  ");

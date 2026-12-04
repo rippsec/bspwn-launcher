@@ -68,6 +68,15 @@ final class Theme {
         return (bg & 0x00ffffff) | (backing.equals("fill") ? 0xc8000000 : 0x99000000);
     }
 
+    /** The box behind a home widget: the text style's fill, a frame, both or neither. */
+    Drawable widgetBox() {
+        Drawable panel = panel();
+        if (!prefs.getBoolean("widgetFrames", false)) return panel;
+        GradientDrawable box = panel == null ? new GradientDrawable() : (GradientDrawable) panel;
+        box.setStroke(dp(1), line);
+        return box;
+    }
+
     String name() {
         return prefs.getString("theme", Palette.NAMES[0]);
     }

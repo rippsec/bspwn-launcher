@@ -11,6 +11,9 @@ Plain Java, no libraries, no background work of its own. Android 5.0 or newer.
 - **Media controls:** title, progress bar (tap or drag to seek) and previous / play / next for whatever is playing; tap the title to open the player.
   Android requires **notification access** for this (tap the hint on the home screen).
 - **Sorting:** name A-Z or Z-A, newest installed, or most used (counts only launches made from this launcher).
+- **Swipe right:** search the web. What you type opens in your default browser (DuckDuckGo, Google, Brave,
+  Startpage or Bing; an address is opened directly). The page can be turned off.
+- **Lines & frames:** frames around the home widgets and pinned apps, and lines between apps, each optional.
 - **Swipe left:** every app, alphabetical, with the keyboard ready. Type to filter; the keyboard's Go key opens the first match.
 - **Long-press:** a text menu to pin, unpin, rename, open app info or uninstall (Android asks to confirm); pinned apps can also be moved up and down.
 - **Settings** (gear above the app list): 18 colour themes, a colour wheel or hex codes, saving your own themes, a wallpaper that runs on behind the navigation buttons, colours taken from your wallpaper, six fonts, text styles for readability (box,
