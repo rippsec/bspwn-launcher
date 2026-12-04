@@ -96,6 +96,8 @@ public final class SketchActivity extends Activity {
             picked.run();
         });
         picked.run();
+        button(tools, Format.glyph(984396), "Undo", v -> change(pad.drawing::undo));
+        button(tools, Format.glyph(984142), "Redo", v -> change(pad.drawing::redo));
         sizeButton = button(tools, Format.glyph(984521) + " " + SIZES[size], "Line thickness", v -> {
             size = (size + 1) % SIZES.length;
             pad.width = WIDTHS[size];
@@ -117,8 +119,6 @@ public final class SketchActivity extends Activity {
         root.addView(under, new LinearLayout.LayoutParams(-1, theme.dp(1)));
 
         LinearLayout actions = bar();
-        button(actions, Format.glyph(984396), "Undo", v -> change(pad.drawing::undo));
-        button(actions, Format.glyph(984142), "Redo", v -> change(pad.drawing::redo));
         button(actions, Format.glyph(983476), "Clear", v -> new Tui(this, theme, "Clear the sketch?")
                 .item("yes, clear it", () -> change(() -> {
                     while (!pad.drawing.strokes.isEmpty()) pad.drawing.undo();
