@@ -6,6 +6,12 @@ Plain Java, no libraries, no background work of its own. Android 5.0 or newer.
 - **Spaces:** the screens you swipe between. Add blank ones, rename, reorder or delete them and pick which is
   home (hold an empty spot). Widgets (notifications, sliders, clock, status row, media, pinned apps, and
   buttons that open the app or work list) can be placed in any blank space. Search, apps and work are spaces too.
+- **Android widgets** of installed apps can be placed in blank spaces (*Widgets here*, *Android widget*).
+- **Sketch pad** widget: pen, lines, boxes, arrows, eraser, undo; saved as you draw, exportable as PNG.
+- **Backup:** export spaces, look, pinned apps, renames and wallpaper to a file and import it on another phone.
+  Imports are strictly checked and shown first. Android widgets are set up again with one tap each.
+  The weather place, notification list and sketch are not included.
+- **Your own widgets:** see [docs/WIDGETS.md](docs/WIDGETS.md).
 - **Home:** clock, date, battery, weather and lamp (reorderable in settings), media controls and up to six pinned apps.
 - **Weather:** tap "enable weather" to allow approximate location, or long-press to type a city instead.
   Coordinates are rounded (to about 10 km from location) and sent to [Open-Meteo](https://open-meteo.com/)

@@ -46,6 +46,7 @@ import android.widget.AbsListView;
 import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ScrollView;
@@ -138,6 +139,10 @@ public final class Main extends Activity {
     private LinearLayout pinned;
     private Sliders sliders;
     Layout layout;
+    private Widgets widgets;
+    private SketchView preview;
+    /** Set while one of our own screens (or a widget's setup) covers the launcher. */
+    private boolean stay;
     /** The page of the space chosen as home. */
     private View homeView;
     private EditText web;
@@ -184,6 +189,8 @@ public final class Main extends Activity {
         personal = new Drawer(false);
         work = new Drawer(true);
         layout = layout(theme);
+        widgets = new Widgets(this, theme);
+        widgets.cleanUp(layout);
         buildPages();
         pager.listener = page -> {
             drawDots(page);
@@ -257,6 +264,7 @@ public final class Main extends Activity {
         status = null;
         media = null;
         pinned = null;
+        preview = null;
         homeView = null;
         View firstBlank = null;
         for (Layout.Space s : layout.spaces) {
@@ -341,6 +349,22 @@ public final class Main extends Activity {
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
+        if (widgets.result(request, result)) return;
+        if (request == SettingsMenu.EXPORT && result == RESULT_OK && data != null) {
+            try {
+                Transfer.export(this, data.getData());
+                Toast.makeText(this, "Settings exported", Toast.LENGTH_SHORT).show();
+            } catch (IOException | SecurityException e) {
+                Toast.makeText(this, "Export failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        }
+        if (request == SettingsMenu.IMPORT && result == RESULT_OK && data != null) {
+            try {
+                new SettingsMenu(this).confirmImport(Transfer.read(this, data.getData()));
+            } catch (IOException | SecurityException e) {
+                Toast.makeText(this, "Import failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        }
         if (request != SettingsMenu.PICK_WALLPAPER || result != RESULT_OK || data == null) return;
         Uri picture = data.getData();
         new Thread(() -> {
@@ -385,8 +409,14 @@ public final class Main extends Activity {
 
     @Override protected void onStart() {
         super.onStart();
+        stay = false;
         if (status != null) status.start();
         if (sliders != null) sliders.start();
+        widgets.start();
+        if (preview != null) {
+            preview.drawing = SketchActivity.load(this);
+            preview.invalidate();
+        }
         if (tray != null) tray.start();
         if (media != null) media.start();
         MediaAccess.watcher = () -> runOnUiThread(this::remark);
@@ -401,11 +431,14 @@ public final class Main extends Activity {
         super.onStop();
         if (status != null) status.stop();
         if (sliders != null) sliders.stop();
+        widgets.stop();
         if (tray != null) tray.stop();
         if (media != null) media.stop();
         MediaAccess.watcher = null;
-        pager.show(home(), false);
-        resetDrawers();
+        if (!stay) {
+            pager.show(home(), false);
+            resetDrawers();
+        }
     }
 
     /** A launcher never exits: back returns to the clock. */
@@ -457,7 +490,15 @@ public final class Main extends Activity {
     }
 
     private View widget(String name) {
+        if (name.startsWith("android:")) return androidWidget(Integer.parseInt(name.substring(8)));
+        if (name.startsWith("pending:")) {
+            TextView set = button("set up: " + widgets.label(name));
+            set.setOnClickListener(v -> widgets.restore(name, layout.where(name).name));
+            return set;
+        }
         switch (name) {
+            case "sketch":
+                return sketchWidget();
             case "notices":
                 homeNotices = button("");
                 homeNotices.setOnClickListener(v -> showNotices());
@@ -492,6 +533,50 @@ public final class Main extends Activity {
             default:
                 return pinnedBox();
         }
+    }
+
+    private View androidWidget(int id) {
+        View view = widgets.view(id);
+        if (view == null) {
+            TextView gone = button("widget unavailable");
+            gone.setTextColor(theme.dim);
+            return gone;
+        }
+        FrameLayout box = new FrameLayout(this);
+        box.setBackground(theme.widgetBox());
+        box.addView(view, new FrameLayout.LayoutParams(-1, widgets.height(id)));
+        return box;
+    }
+
+    /** A look at the sketch; tap to draw. */
+    private View sketchWidget() {
+        FrameLayout box = new FrameLayout(this);
+        preview = new SketchView(this, theme);
+        preview.setClickable(false);
+        Drawable frame = theme.widgetBox();
+        box.setBackground(frame != null ? frame : theme.panel());
+        box.addView(preview, new FrameLayout.LayoutParams(-1, dp(170)));
+        TextView hint = text("sketch  \u270e", 13, theme.dim);
+        hint.setPadding(dp(8), dp(4), dp(8), dp(4));
+        box.addView(hint);
+        View touch = new View(this);
+        touch.setBackground(theme.pressable());
+        touch.setContentDescription("Open sketch pad");
+        touch.setOnClickListener(v -> {
+            stay = true;
+            startActivity(new Intent(this, SketchActivity.class));
+        });
+        box.addView(touch, new FrameLayout.LayoutParams(-1, dp(170)));
+        return box;
+    }
+
+    /** Call before opening a screen that should return to the same space. */
+    void stayHere() {
+        stay = true;
+    }
+
+    Widgets widgets() {
+        return widgets;
     }
 
     /** A one line widget that does something when tapped. */

@@ -12,7 +12,13 @@ import java.util.List;
 final class Layout {
     static final String BLANK = "widgets", SEARCH = "search", APPS = "apps", WORK = "work";
     static final String[] WIDGETS =
-            {"notices", "sliders", "clock", "status", "media", "pinned", "apps button", "work button"};
+            {"notices", "sliders", "clock", "status", "media", "pinned", "apps button", "work button", "sketch"};
+
+    /** A built in widget, or another app's: placed ("android:7") or still to set up. */
+    static boolean known(String widget) {
+        return Arrays.asList(WIDGETS).contains(widget) || widget.matches("android:\\d{1,9}")
+                || widget.matches("pending:[A-Za-z0-9._$]+/[A-Za-z0-9._$]+");
+    }
 
     static final class Space {
         String name;
@@ -36,7 +42,7 @@ final class Layout {
             if (part.length != 3 || l.find(part[1]) != null) continue;
             Space s = new Space(part[0], part[1]);
             for (String w : part[2].split(",")) {
-                if (Arrays.asList(WIDGETS).contains(w) && l.where(w) == null && !s.widgets.contains(w)) {
+                if (known(w) && l.where(w) == null && !s.widgets.contains(w)) {
                     s.widgets.add(w);
                 }
             }
@@ -160,6 +166,12 @@ final class Layout {
 
     void take(String widget) {
         for (Space s : spaces) s.widgets.remove(widget);
+    }
+
+    /** Swaps one widget for another in the same position. */
+    void replace(String old, String now) {
+        Space s = where(old);
+        if (s != null) s.widgets.set(s.widgets.indexOf(old), now);
     }
 
     /** Moves a widget up (-1) or down (+1) within its space. */

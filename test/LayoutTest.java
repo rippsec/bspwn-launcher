@@ -40,6 +40,10 @@ public class LayoutTest {
         check(broken.find("a").widgets.size() == 1 && broken.find("b").widgets.isEmpty(), "duplicates");
         check(broken.home().equals("a"), "missing home");
         check(Layout.parse("").spaces.size() == 1, "empty");
+        Layout w = Layout.parse("widgets\th\tpending:a.b/a.b.C,android:7,android:x,sketch\nhome\th");
+        check(w.find("h").widgets.size() == 3, "other apps' widgets");
+        w.replace("pending:a.b/a.b.C", "android:9");
+        check(w.find("h").widgets.get(0).equals("android:9"), "replace");
         System.out.println("LayoutTest ok");
     }
 }

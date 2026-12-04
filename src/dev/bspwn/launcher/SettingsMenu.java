@@ -15,7 +15,7 @@ import java.util.Map;
 
 /** The settings windows. Every change is saved at once and the home screen rebuilt. */
 final class SettingsMenu {
-    static final int PICK_WALLPAPER = 2;
+    static final int PICK_WALLPAPER = 2, EXPORT = 3, IMPORT = 4;
     static final String[] MEDIA_ICONS = {"symbols", "ascii", "boxed"};
     /** Parts of widgets that can be hidden. */
     private static final String[][] PARTS = {
@@ -83,8 +83,54 @@ final class SettingsMenu {
         if (section(w, open, "search")) {
             w.item("search with .... >", () -> open(webSearch()));
         }
+        if (section(w, open, "backup")) {
+            w.item("export settings >", () -> file(Intent.ACTION_CREATE_DOCUMENT, EXPORT));
+            w.item("import settings >", () -> file(Intent.ACTION_OPEN_DOCUMENT, IMPORT));
+        }
         w.item("[ close ]", () -> {});
         return w.show();
+    }
+
+    private void file(String action, int request) {
+        Intent i = new Intent(action).addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType(request == EXPORT ? "text/plain" : "*/*");
+        if (request == EXPORT) i.putExtra(Intent.EXTRA_TITLE, "bspwn-launcher-backup.txt");
+        try {
+            activity.startActivityForResult(i, request);
+        } catch (ActivityNotFoundException e) {
+            toast("No file window on this phone");
+        }
+    }
+
+    /** Shows what a file would change before anything is touched. */
+    void confirmImport(Backup backup) {
+        if (backup == null) {
+            toast("That is not a launcher backup file");
+            return;
+        }
+        int settings = 0, renames = 0;
+        boolean picture = false, layout = false;
+        for (Backup.Entry e : backup.entries) {
+            if (e.file.equals("names")) renames++;
+            else if (e.file.equals("wallpaper")) picture = true;
+            else settings++;
+            layout |= e.key.equals("layout");
+        }
+        Tui w = new Tui(activity, activity.theme, "Import settings?");
+        w.note("This replaces your current settings:\n" + settings + " settings, " + renames
+                + " renamed apps,\n" + (layout ? "a layout of spaces" : "no layout") + ", "
+                + (picture ? "a wallpaper" : "no wallpaper")
+                + (backup.rejected > 0 ? "\n" + backup.rejected + " lines were refused" : ""));
+        w.item("yes, replace them", () -> {
+            try {
+                Transfer.apply(activity, backup);
+                apply("main");
+            } catch (java.io.IOException | IllegalArgumentException e) {
+                toast("Import failed: " + e.getMessage());
+            }
+        });
+        w.item("cancel", () -> {});
+        open(w.show());
     }
 
     /** Adds a section heading and says whether its rows should follow. */
@@ -223,8 +269,34 @@ final class SettingsMenu {
                 save(l, "widgets:" + name, name);
             });
         }
+        for (String widget : s.widgets) {
+            if (Arrays.asList(Layout.WIDGETS).contains(widget)) continue;
+            w.exact("[x] " + activity.widgets().label(widget) + " >", () -> open(other(name, widget)));
+        }
+        w.item("[+] android widget >", () -> activity.widgets().choose(name));
         if (s.widgets.size() > 1) w.item("order >", () -> open(order(name)));
         w.item("[ done ]", () -> {});
+        return w.show();
+    }
+
+    /** Another app's widget: its height, or remove it. */
+    private Dialog other(String space, String widget) {
+        Tui w = new Tui(activity, activity.theme, activity.widgets().label(widget));
+        if (widget.startsWith("android:")) {
+            int id = Integer.parseInt(widget.substring(8));
+            for (int by : new int[] {40, -40}) {
+                w.item(by > 0 ? "[+] taller" : "[-] shorter", () -> {
+                    activity.widgets().resize(id, by);
+                    activity.rebuild("widgets:" + space, space);
+                });
+            }
+        }
+        w.item("[x] remove", () -> {
+            Layout l = layout();
+            l.take(widget);
+            save(l, "widgets:" + space, space);
+        });
+        w.item("< back", () -> open(widgetsOf(space)));
         return w.show();
     }
 
@@ -233,7 +305,7 @@ final class SettingsMenu {
         Tui w = new Tui(activity, activity.theme, name + ": order");
         w.note("Top to bottom. Tap to move.");
         for (String widget : l.find(name).widgets) {
-            w.item(widget, () -> open(shift(name, widget)));
+            w.exact(activity.widgets().label(widget), () -> open(shift(name, widget)));
         }
         w.item("< back", () -> open(widgetsOf(name)));
         return w.show();
@@ -241,7 +313,7 @@ final class SettingsMenu {
 
     private Dialog shift(String name, String widget) {
         Layout l = layout();
-        Tui w = new Tui(activity, activity.theme, widget);
+        Tui w = new Tui(activity, activity.theme, activity.widgets().label(widget));
         w.item("[^] move up", () -> {
             l.shift(widget, -1);
             save(l, "order:" + name, name);
