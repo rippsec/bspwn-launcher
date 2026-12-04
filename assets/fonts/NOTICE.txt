@@ -1,0 +1,24 @@
+Fonts offered in settings, each cut down to Latin, Greek, Cyrillic and a few symbols.
+Terminus, Tinos, 0xProto and Adwaita Mono come from the Nerd Fonts builds.
+Atkinson Hyperlegible Mono is ../mono.ttf, licensed in ../OFL.txt.
+
+jetbrains.ttf: JetBrains Mono
+  Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+  SIL Open Font License 1.1 (../OFL.txt)
+
+terminus.ttf: Terminess Nerd Font Mono
+  Copyright (C) 2020 Dimitar Toshkov Zhekov; Copyright (C) 2023 Tilman Blumenbach; Licensed under the SIL Open Font License, Version 1.1
+  SIL Open Font License 1.1 (../OFL.txt)
+
+tinos.ttf: Tinos Nerd Font
+  Digitized data copyright (c) 2010-2012 Google Corporation.
+  Apache License 2.0 (Apache-2.0.txt)
+
+0xproto.ttf: 0xProto Nerd Font Mono
+  0xType Project Authors (https://github.com/0xType)
+  SIL Open Font License 1.1 (../OFL.txt)
+
+adwaita.ttf: AdwaitaMono Nerd Font Mono
+  Copyright 2015-2025, Renzhi Li (aka. Belleve Invis).
+  SIL Open Font License 1.1 (../OFL.txt)
+

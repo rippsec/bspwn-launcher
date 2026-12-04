@@ -33,6 +33,17 @@ final class Wallpaper {
         return theme.prefs.getInt("wallColour", theme.bg);
     }
 
+    /** Theme colours taken from the stored picture, or null if there is none. */
+    static int[] colours(Context c) {
+        BitmapFactory.Options small = new BitmapFactory.Options();
+        small.inSampleSize = 8;
+        Bitmap picture = BitmapFactory.decodeFile(file(c).getPath(), small);
+        if (picture == null) return null;
+        int[] pixels = new int[picture.getWidth() * picture.getHeight()];
+        picture.getPixels(pixels, 0, picture.getWidth(), 0, 0, picture.getWidth(), picture.getHeight());
+        return Palette.fromPixels(pixels);
+    }
+
     /** Slow: call off the UI thread. */
     static void save(Context c, Uri source) throws IOException {
         BitmapFactory.Options options = new BitmapFactory.Options();

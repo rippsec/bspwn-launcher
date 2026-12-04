@@ -13,7 +13,8 @@ Plain Java, no libraries, no background work of its own. Android 5.0 or newer.
 - **Sorting:** name A-Z or Z-A, newest installed, or most used (counts only launches made from this launcher).
 - **Swipe left:** every app, alphabetical, with the keyboard ready. Type to filter; the keyboard's Go key opens the first match.
 - **Long-press:** a text menu to pin, unpin, rename, open app info or uninstall (Android asks to confirm); pinned apps can also be moved up and down.
-- **Settings** (gear above the app list): 18 colour themes, a colour wheel or hex codes, saving your own themes, wallpaper (a picture with adjustable shade, or a solid colour; also a long press on
+- **Settings** (gear above the app list): 18 colour themes, a colour wheel or hex codes, saving your own themes, colours taken from your wallpaper, six fonts, text styles for readability (box,
+  frame, shadow, glow), wallpaper (a picture with adjustable shade, or a solid colour; also a long press on
   empty home screen space), which widgets
   show, the style of the audio buttons and of the notification marks.
 - **Notifications:** with notification access, a section at the top of each app list, and a line at the top of
@@ -22,7 +23,8 @@ Plain Java, no libraries, no background work of its own. Android 5.0 or newer.
   the app withdraws it, or you choose "mark all as read" (before Android 8, any removal clears it). Only the
   sending app, a number identifying each notification, two flags and whether it is a media player are read,
   never the text. That list stays on the phone.
-- **Letter headings:** when sorted by name, tap a letter to close or open its group.
+- **Letter headings:** when sorted by name, tap a letter to close or open its group. The button beside the sort
+  closes or opens everything at once.
 - **Shared names:** apps with the same name get their maker added, taken from the package name.
 - **App icons** (off by default): the original icons, monochrome ones, or Nerd Font symbols chosen from the
   app's name or category, so newly installed apps get one too.
@@ -52,6 +54,8 @@ The first build creates `signing.keystore`. Keep it: updates must be signed with
 
 ## Fonts
 
+- `assets/fonts/`: JetBrains Mono, Terminus, Tinos, 0xProto and Adwaita Mono; copyrights and licences in
+  `assets/fonts/NOTICE.txt`.
 - Atkinson Hyperlegible Mono, SIL Open Font License (`assets/OFL.txt`).
 - `assets/icons.ttf`: a few Material Design Icons (Apache License 2.0) taken from
   [Nerd Fonts](https://github.com/ryanoasis/nerd-fonts)' patched Hack (MIT License).

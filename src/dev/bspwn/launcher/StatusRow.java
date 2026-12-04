@@ -409,6 +409,7 @@ final class StatusRow extends LinearLayout {
     private TextView label(Typeface font, int color) {
         TextView v = new TextView(getContext());
         v.setTypeface(font);
+        theme.style(v);
         v.setTextSize(14);
         v.setTextColor(color);
         v.setGravity(Gravity.CENTER);

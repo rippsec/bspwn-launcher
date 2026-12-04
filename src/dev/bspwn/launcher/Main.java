@@ -12,6 +12,9 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.LayerDrawable;
 import android.os.Build;
 import android.content.pm.LauncherActivityInfo;
 import android.content.pm.LauncherApps;
@@ -99,7 +102,7 @@ public final class Main extends Activity {
     private final class Drawer {
         final boolean work;
         final List<Row> shown = new ArrayList<>();
-        TextView notices;
+        TextView notices, fold;
         View page;
         EditText search;
         TextView sortButton;
@@ -294,20 +297,25 @@ public final class Main extends Activity {
             homeNotices = text("", 15, theme.dim);
             homeNotices.setGravity(Gravity.CENTER);
             homeNotices.setMinHeight(dp(48));
-            homeNotices.setBackground(theme.pressable());
+            homeNotices.setBackground(boxed(theme.pressable()));
             homeNotices.setOnClickListener(v -> showNotices());
             LinearLayout.LayoutParams top = new LinearLayout.LayoutParams(-1, -2);
             top.topMargin = dp(20);
             page.addView(homeNotices, top);
         }
         page.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
-        if (theme.on("clock")) page.addView(clock("HH:mm", "h:mm", 56, theme.fg));
-        if (theme.on("date")) page.addView(clock("EEE, MMM d", "EEE, MMM d", 16, theme.dim));
+        LinearLayout time = new LinearLayout(this);
+        time.setOrientation(LinearLayout.VERTICAL);
+        if (theme.on("clock")) time.addView(clock("HH:mm", "h:mm", 56, theme.fg));
+        if (theme.on("date")) time.addView(clock("EEE, MMM d", "EEE, MMM d", 16, theme.dim));
+        time.setBackground(theme.panel());
+        page.addView(time);
         status = null;
         if (theme.on("battery") || theme.on("weather") || theme.on("lamp")) {
             status = new StatusRow(this, theme);
             LinearLayout.LayoutParams under = new LinearLayout.LayoutParams(-1, -2);
             under.topMargin = dp(12);
+            status.setBackground(theme.panel());
             page.addView(status, under);
         }
         media = null;
@@ -315,6 +323,7 @@ public final class Main extends Activity {
             media = new MediaBar(this, theme);
             LinearLayout.LayoutParams below = new LinearLayout.LayoutParams(-1, -2);
             below.topMargin = dp(12);
+            media.setBackground(theme.panel());
             page.addView(media, below);
         }
         page.addView(new View(this), new LinearLayout.LayoutParams(-1, dp(32)));
@@ -326,6 +335,7 @@ public final class Main extends Activity {
         pinned.setDividerDrawable(divider);
         GradientDrawable box = new GradientDrawable();
         box.setStroke(dp(1), theme.line);
+        if (theme.panel() != null) box.setColor((theme.bg & 0x00ffffff) | 0xc8000000);
         pinned.setBackground(box);
         pinned.setPadding(dp(1), dp(1), dp(1), dp(1));
         page.addView(pinned);
@@ -340,8 +350,10 @@ public final class Main extends Activity {
         drawer.search = search;
         search.setTypeface(theme.mono);
         search.setTextSize(20);
-        search.setTextColor(theme.fg);
-        search.setHintTextColor(theme.dim);
+        search.setTextColor(theme.accent);
+        search.setHintTextColor(theme.accent);
+        search.setTypeface(theme.mono, Typeface.BOLD);
+        theme.style(search);
         search.setHint((drawer.work ? "Work" : "All Apps") + "  \u2315");
         search.setBackground(null);
         search.setSingleLine(true);
@@ -361,10 +373,10 @@ public final class Main extends Activity {
             }
             return true;
         });
-        TextView sortButton = text("", 16, theme.dim);
+        TextView sortButton = text("", 16, theme.accent);
         drawer.sortButton = sortButton;
         sortButton.setGravity(Gravity.CENTER);
-        sortButton.setMinWidth(dp(72));
+        sortButton.setMinWidth(dp(64));
         sortButton.setPadding(dp(8), 0, dp(8), 0);
         sortButton.setBackground(theme.pressable());
         sortButton.setContentDescription("Sort apps");
@@ -373,7 +385,14 @@ public final class Main extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.addView(search, new LinearLayout.LayoutParams(0, -2, 1));
         header.addView(sortButton, new LinearLayout.LayoutParams(-2, -1));
-        TextView gear = text(Format.glyph(0xF0493), 22, theme.dim);
+        TextView fold = text("", 22, theme.accent);
+        fold.setTypeface(theme.icons);
+        fold.setGravity(Gravity.CENTER);
+        fold.setBackground(theme.pressable());
+        fold.setOnClickListener(v -> foldAll(!prefs.getBoolean("allFolded", false)));
+        drawer.fold = fold;
+        header.addView(fold, new LinearLayout.LayoutParams(dp(48), -1));
+        TextView gear = text(Format.glyph(0xF0493), 22, theme.accent);
         gear.setTypeface(theme.icons);
         gear.setGravity(Gravity.CENTER);
         gear.setBackground(theme.pressable());
@@ -382,7 +401,11 @@ public final class Main extends Activity {
             hideKeyboard();
             new SettingsMenu(this).show("main");
         });
-        header.addView(gear, new LinearLayout.LayoutParams(dp(56), -1));
+        header.addView(gear, new LinearLayout.LayoutParams(dp(52), -1));
+        View above = new View(this);
+        above.setBackgroundColor(theme.line);
+        page.addView(above, new LinearLayout.LayoutParams(-1, dp(1)));
+        header.setBackground(theme.panel());
         page.addView(header);
         View rule = new View(this);
         rule.setBackgroundColor(theme.line);
@@ -390,13 +413,10 @@ public final class Main extends Activity {
 
         // stays put above the list, whatever the order or the scroll position
         TextView notices = row();
-        notices.setBackground(theme.pressable());
         notices.setOnClickListener(v -> toggle("notifications"));
         drawer.notices = notices;
+        notices.setBackground(boxed(theme.pressable()));
         page.addView(notices);
-        View under = new View(this);
-        under.setBackgroundColor(theme.line);
-        page.addView(under, new LinearLayout.LayoutParams(-1, dp(1)));
 
         List<Row> shown = drawer.shown;
         BaseAdapter adapter = new BaseAdapter() {
@@ -425,6 +445,7 @@ public final class Main extends Activity {
         list.setDivider(null);
         list.setSelector(theme.pressable());
         list.setVerticalScrollBarEnabled(false);
+        list.setBackground(theme.panel());
         list.setOnItemClickListener((AdapterView<?> p, View v, int i, long id) -> {
             Row r = shown.get(i);
             if (r.app != null) launch(r.app);
@@ -646,7 +667,7 @@ public final class Main extends Activity {
     private void remark() {
         refilter();
         if (pins != null) drawPins();
-        if (homeNotices != null) homeNotices.setText(heading(unread(null).size(), null));
+        if (homeNotices != null) drawHeading(homeNotices, unread(null).size(), null);
     }
 
     private void refilter() {
@@ -671,22 +692,31 @@ public final class Main extends Activity {
 
         List<App> waiting = unread(d.work);
         boolean open = prefs.getBoolean("open:notifications", false);
-        d.notices.setText(heading(waiting.size(), open));
+        drawHeading(d.notices, waiting.size(), open);
+        boolean allFolded = prefs.getBoolean("allFolded", false);
+        d.fold.setText(Format.glyph(allFolded ? 984399 : 984398));
+        d.fold.setContentDescription(allFolded ? "Open all groups" : "Close all groups");
         d.shown.clear();
         if (open && q.isEmpty()) {
             if (waiting.isEmpty()) d.shown.add(new Row(null, "no new notifications", null));
             for (App a : waiting) d.shown.add(new Row(a, null, null));
         }
 
-        boolean letters = q.isEmpty() && (sort == Sort.NAME_AZ || sort == Sort.NAME_ZA);
-        String current = null;
+        boolean searching = !q.isEmpty();
+        boolean letters = !searching && (sort == Sort.NAME_AZ || sort == Sort.NAME_ZA);
+        // in the other orders there are no letters, so one heading folds the lot
         boolean visible = true;
+        if (!searching && !letters && allFolded) {
+            visible = !closed("all");
+            d.shown.add(new Row(null, (visible ? "\u25be " : "\u25b8 ") + "Apps", "all"));
+        }
+        String current = null;
         for (App a : found) {
             if (letters) {
                 String letter = Names.letter(a.label);
                 if (!letter.equals(current)) {
                     current = letter;
-                    visible = !prefs.getBoolean("closed:" + letter, false);
+                    visible = !closed("letter " + letter);
                     d.shown.add(new Row(null, (visible ? "\u25be " : "\u25b8 ") + letter,
                             "letter " + letter));
                 }
@@ -696,20 +726,31 @@ public final class Main extends Activity {
         d.adapter.notifyDataSetChanged();
     }
 
+    /** A group is closed if all were folded, unless it was toggled since (or the reverse). */
+    private boolean closed(String section) {
+        return prefs.getBoolean("allFolded", false) ^ prefs.getBoolean("flip:" + section, false);
+    }
+
     private void toggle(String section) {
-        SharedPreferences.Editor edit = prefs.edit();
-        if (section.equals("notifications")) {
-            edit.putBoolean("open:notifications", !prefs.getBoolean("open:notifications", false));
-        } else {
-            String key = "closed:" + section.substring("letter ".length());
-            edit.putBoolean(key, !prefs.getBoolean(key, false));
-        }
-        edit.apply();
+        String key = section.equals("notifications") ? "open:notifications" : "flip:" + section;
+        prefs.edit().putBoolean(key, !prefs.getBoolean(key, false)).apply();
         refilter();
         if (section.equals("notifications")) {
             personal.list.setSelection(0);
             if (work.list != null) work.list.setSelection(0);
         }
+    }
+
+    /** Closes or opens every group at once; remembered across restarts. */
+    private void foldAll(boolean folded) {
+        SharedPreferences.Editor edit = prefs.edit();
+        for (String key : prefs.getAll().keySet()) {
+            if (key.startsWith("flip:") || key.startsWith("closed:")) edit.remove(key);
+        }
+        edit.putBoolean("allFolded", folded);
+        if (folded) edit.putBoolean("open:notifications", false);
+        edit.apply();
+        refilter();
     }
 
     /** Apps with unread notifications, by name; null for both profiles. */
@@ -722,10 +763,27 @@ public final class Main extends Activity {
         return waiting;
     }
 
-    /** "Notifications [2]", with an arrow where it opens in place. */
-    private String heading(int apps, Boolean open) {
+    /**
+     * "Notifications [2] *" in bold: highlighted while something is unread, dim
+     * otherwise. The arrow shows where it opens in place.
+     */
+    private void drawHeading(TextView v, int apps, Boolean open) {
         String arrow = open == null ? "" : open ? "\u25be " : "\u25b8 ";
-        return arrow + "Notifications" + (apps > 0 ? " [" + apps + "]" : "");
+        SpannableString s = new SpannableString(
+                arrow + "Notifications" + (apps > 0 ? " [" + apps + "] *" : ""));
+        if (apps > 0) {
+            int red = Palette.light(theme.bg) ? 0xffc62828 : 0xffff5f5f;
+            s.setSpan(new ForegroundColorSpan(red), s.length() - 1, s.length(), 0);
+        }
+        v.setTypeface(theme.mono, Typeface.BOLD);
+        v.setTextColor(apps > 0 ? theme.accent : theme.dim);
+        v.setText(s);
+    }
+
+    /** Puts the chosen text box under a pressable background. */
+    private Drawable boxed(Drawable pressed) {
+        Drawable box = theme.panel();
+        return box == null ? pressed : new LayerDrawable(new Drawable[] {box, pressed});
     }
 
     /** The home screen's list of apps with unread notifications. */
@@ -926,6 +984,7 @@ public final class Main extends Activity {
         v.setTextSize(sp);
         v.setTextColor(color);
         v.setTypeface(theme.mono);
+        theme.style(v);
         return v;
     }
 
@@ -946,6 +1005,7 @@ public final class Main extends Activity {
         v.setTextSize(sp);
         v.setTextColor(color);
         v.setTypeface(theme.mono);
+        theme.style(v);
         v.setGravity(Gravity.CENTER);
         return v;
     }

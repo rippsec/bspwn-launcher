@@ -36,6 +36,7 @@ final class MediaBar extends LinearLayout {
     private MediaController current;
     private boolean listening;
     private final boolean symbols;
+    private final Theme theme;
     private final String playText, pauseText;
 
     private final MediaController.Callback changed = new MediaController.Callback() {
@@ -48,6 +49,7 @@ final class MediaBar extends LinearLayout {
 
     MediaBar(Context c, Theme theme) {
         super(c);
+        this.theme = theme;
         Typeface font = theme.mono;
         int fg = theme.fg, dim = theme.dim, line = theme.line;
         String style = c.getSharedPreferences("ui", Context.MODE_PRIVATE)
@@ -240,6 +242,7 @@ final class MediaBar extends LinearLayout {
     private TextView label(Typeface font, int sp, int color) {
         TextView v = new TextView(getContext());
         v.setTypeface(font);
+        theme.style(v);
         v.setTextSize(sp);
         v.setTextColor(color);
         v.setGravity(Gravity.CENTER);

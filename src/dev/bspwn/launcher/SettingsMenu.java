@@ -46,6 +46,10 @@ final class SettingsMenu {
         });
         String appIcons = t.prefs.getString("icons", AppIcons.STYLES[0]);
         w.item("app icons ...... " + Palette.title(appIcons), () -> open(appIcons()));
+        w.item("font ........... " + Palette.title(t.prefs.getString("font", Theme.FONTS[0])),
+                () -> open(choose("font", "Font", Theme.FONTS)));
+        w.item("text style ..... " + Palette.title(t.prefs.getString("backing", Theme.BACKINGS[0])),
+                () -> open(choose("backing", "Text style", Theme.BACKINGS)));
         String marks = t.prefs.getString("marks", Marks.STYLES[0]);
         w.item("notif marks .... " + Palette.title(marks), () -> open(marks()));
         if (!MediaBar.allowed(activity)) {
@@ -99,6 +103,21 @@ final class SettingsMenu {
                 apply("icons");
             });
         }
+        w.item("< back", () -> open(main()));
+        return w.show();
+    }
+
+    /** One of a few named options, saved under "key". */
+    private Dialog choose(String key, String title, String[] options) {
+        Tui w = new Tui(activity, activity.theme, title);
+        String current = activity.theme.prefs.getString(key, options[0]);
+        for (String option : options) {
+            w.item((option.equals(current) ? "(*) " : "( ) ") + option, () -> {
+                activity.theme.prefs.edit().putString(key, option).apply();
+                apply(key);
+            });
+        }
+        if (key.equals("backing")) w.note("Helps on busy or light wallpapers.");
         w.item("< back", () -> open(main()));
         return w.show();
     }
@@ -272,6 +291,10 @@ final class SettingsMenu {
         });
         w.item("solid colour >", () -> open(solid()));
         if (Wallpaper.file(activity).exists()) {
+            w.item("colours from the picture", () -> {
+                if (activity.theme.modified()) open(replaceColours());
+                else fromPicture();
+            });
             shade(w);
             w.item("remove picture", () -> {
                 if (!Wallpaper.file(activity).delete()) toast("Could not remove the picture");
@@ -284,6 +307,28 @@ final class SettingsMenu {
             });
         }
         w.item("< back", () -> open(main()));
+        return w.show();
+    }
+
+    private void fromPicture() {
+        int[] colours = Wallpaper.colours(activity);
+        if (colours == null) {
+            toast("Could not read the picture");
+            return;
+        }
+        SharedPreferences.Editor edit = activity.theme.prefs.edit();
+        for (int i = 0; i < colours.length; i++) edit.putInt("colour" + i, colours[i]);
+        edit.apply();
+        toast("Keep them with Colours > Save as theme");
+        apply("wallpaper");
+    }
+
+    private Dialog replaceColours() {
+        Tui w = new Tui(activity, activity.theme, "Replace your colours?");
+        w.note("You have changed colours that are not saved.");
+        w.item("save them first >", () -> open(saveAs(saved().nextName(), null)));
+        w.item("replace them", this::fromPicture);
+        w.item("cancel", () -> open(wallpaper()));
         return w.show();
     }
 
@@ -348,6 +393,8 @@ final class SettingsMenu {
         switch (name) {
             case "themes": open(themes()); break;
             case "marks": open(marks()); break;
+            case "font": open(choose("font", "Font", Theme.FONTS)); break;
+            case "backing": open(choose("backing", "Text style", Theme.BACKINGS)); break;
             case "icons": open(appIcons()); break;
             case "arrange": open(arrange()); break;
             case "colours": open(colours()); break;

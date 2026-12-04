@@ -84,6 +84,68 @@ final class Palette {
         return sum;
     }
 
+    /**
+     * A dark theme in the picture's own hues (what pywal does for a desktop):
+     * background, text, dim text and lines, with the text kept readable.
+     */
+    static int[] fromPixels(int[] pixels) {
+        long r = 0, g = 0, b = 0;
+        double[] weight = new double[24], sat = new double[24];
+        double[] hueSum = new double[24];
+        for (int p : pixels) {
+            r += p >> 16 & 0xff;
+            g += p >> 8 & 0xff;
+            b += p & 0xff;
+            float[] c = hsv(p);
+            int bin = Math.min(23, (int) (c[0] / 15));
+            double w = c[1] * c[1] * c[2];
+            weight[bin] += w;
+            sat[bin] += w * c[1];
+            hueSum[bin] += w * c[0];
+        }
+        int n = Math.max(1, pixels.length);
+        float[] mean = hsv(0xff000000 | (int) (r / n) << 16 | (int) (g / n) << 8 | (int) (b / n));
+        int best = 0;
+        for (int i = 1; i < 24; i++) if (weight[i] > weight[best]) best = i;
+        boolean colourful = weight[best] > n * 0.005;
+        float accentHue = colourful ? (float) (hueSum[best] / weight[best]) : mean[0];
+        float accentSat = colourful ? (float) Math.max(0.55, sat[best] / weight[best]) : mean[1];
+
+        int back = rgb(mean[0], Math.min(mean[1], 0.45f), 0.11f);
+        int text = readable(mean[0], Math.min(mean[1], 0.10f), 0.90f, back, 7);
+        int dim = readable(mean[0], Math.min(mean[1], 0.18f), 0.55f, back, 3.5);
+        int line = readable(accentHue, Math.min(accentSat, 0.85f), 0.85f, back, 3);
+        return new int[] {back, text, dim, line};
+    }
+
+    /** Lightens (then pales) a colour until it stands out enough from the background. */
+    private static int readable(float h, float s, float v, int back, double wanted) {
+        int c = rgb(h, s, v);
+        while (ratio(c, back) < wanted && (v < 1 || s > 0)) {
+            if (v < 1) v = Math.min(1, v + 0.05f);
+            else s = Math.max(0, s - 0.05f);
+            c = rgb(h, s, v);
+        }
+        return c;
+    }
+
+    static float[] hsv(int colour) {
+        float r = (colour >> 16 & 0xff) / 255f, g = (colour >> 8 & 0xff) / 255f, b = (colour & 0xff) / 255f;
+        float max = Math.max(r, Math.max(g, b)), span = max - Math.min(r, Math.min(g, b));
+        float h = span == 0 ? 0 : max == r ? (g - b) / span : max == g ? 2 + (b - r) / span : 4 + (r - g) / span;
+        return new float[] {(h * 60 + 360) % 360, max == 0 ? 0 : span / max, max};
+    }
+
+    static int rgb(float h, float s, float v) {
+        int out = 0xff000000;
+        for (int i = 0, n = 5; i < 3; i++, n -= 2) {
+            float k = (n + h / 60) % 6;
+            float c = v - v * s * Math.max(0, Math.min(1, Math.min(k, 4 - k)));
+            out |= Math.round(c * 255) << (16 - 8 * i);
+        }
+        return out;
+    }
+
     static boolean light(int colour) {
         return 299 * (colour >> 16 & 0xff) + 587 * (colour >> 8 & 0xff)
                 + 114 * (colour & 0xff) > 150_000;

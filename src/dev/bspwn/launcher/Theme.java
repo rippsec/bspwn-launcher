@@ -5,13 +5,22 @@ import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.widget.TextView;
 import android.graphics.drawable.StateListDrawable;
 
 /** The user's look and widget choices, read from preferences. */
 final class Theme {
     final SharedPreferences prefs;
     final int bg, fg, dim, line, press;
+    static final String[] FONTS = {"atkinson", "jetbrains", "terminus", "tinos", "0xproto", "adwaita"};
+    static final String[] BACKINGS = {"none", "fill", "frame", "shadow", "glow"};
+
     final Typeface mono, icons;
+    /** The highlight colour. */
+    final int accent;
+    private final String backing;
     private final float density;
 
     Theme(Context c) {
@@ -23,9 +32,34 @@ final class Theme {
         dim = colours[2];
         line = colours[3];
         press = (line & 0x00ffffff) | 0x66000000;
-        mono = Typeface.createFromAsset(c.getAssets(), "mono.ttf");
+        mono = font(c, prefs.getString("font", FONTS[0]));
+        backing = prefs.getString("backing", BACKINGS[0]);
+        accent = barColours()[0];
         icons = Typeface.createFromAsset(c.getAssets(), "icons.ttf");
         density = c.getResources().getDisplayMetrics().density;
+    }
+
+    static Typeface font(Context c, String name) {
+        return Typeface.createFromAsset(c.getAssets(),
+                name.equals(FONTS[0]) ? "mono.ttf" : "fonts/" + name + ".ttf");
+    }
+
+    /** Shadow or glow for a text, if chosen. */
+    void style(TextView v) {
+        if (backing.equals("shadow")) {
+            v.setShadowLayer(dp(2), dp(1), dp(2), Palette.light(fg) ? 0xff000000 : 0xffffffff);
+        } else if (backing.equals("glow")) {
+            v.setShadowLayer(dp(8), 0, 0, accent);
+        }
+    }
+
+    /** A box to put behind a block of text ("fill" or "frame"), else null. */
+    Drawable panel() {
+        if (!backing.equals("fill") && !backing.equals("frame")) return null;
+        GradientDrawable box = new GradientDrawable();
+        box.setColor((bg & 0x00ffffff) | (backing.equals("fill") ? 0xc8000000 : 0x99000000));
+        if (backing.equals("frame")) box.setStroke(dp(1), line);
+        return box;
     }
 
     String name() {
