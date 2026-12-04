@@ -5,6 +5,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Typeface;
+import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
@@ -13,6 +14,7 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -103,16 +105,28 @@ final class MediaBar extends LinearLayout {
 
         previous.setOnClickListener(v -> {
             if (current != null) current.getTransportControls().skipToPrevious();
+            else key(KeyEvent.KEYCODE_MEDIA_PREVIOUS);
         });
         next.setOnClickListener(v -> {
             if (current != null) current.getTransportControls().skipToNext();
+            else key(KeyEvent.KEYCODE_MEDIA_NEXT);
         });
         play.setOnClickListener(v -> {
-            if (current == null) return;
+            if (current == null) {
+                key(KeyEvent.KEYCODE_MEDIA_PLAY);
+                return;
+            }
             if (playing(current)) current.getTransportControls().pause();
             else current.getTransportControls().play();
         });
         title.setOnClickListener(v -> openPlayer());
+    }
+
+    /** Like a headset button: Android hands it to the player used last, if any. */
+    private void key(int code) {
+        AudioManager audio = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+        audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
+        audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
     }
 
     /** Call when the launcher becomes visible. */
@@ -174,10 +188,12 @@ final class MediaBar extends LinearLayout {
                 break;
             }
         }
-        int visibility = current == null ? INVISIBLE : VISIBLE;
-        title.setVisibility(visibility);
-        buttons.setVisibility(visibility);
+        title.setVisibility(VISIBLE);
+        buttons.setVisibility(VISIBLE);
         if (current == null) {
+            title.setText("nothing is playing");
+            play.setText(playText);
+            play.setContentDescription("Play");
             drawProgress();
             return;
         }

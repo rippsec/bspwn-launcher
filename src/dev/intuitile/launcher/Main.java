@@ -527,7 +527,8 @@ public final class Main extends Activity {
             case "apps button":
             case "work button":
                 boolean ofWork = name.equals("work button");
-                TextView open = button((ofWork ? "Work apps" : "Apps") + "  \u2315");
+                TextView open = button("");
+                open.setText(theme.searchHint(ofWork ? "Work apps" : "Apps"));
                 open.setOnClickListener(v -> findApp(ofWork));
                 return open;
             default:
@@ -550,24 +551,64 @@ public final class Main extends Activity {
 
     /** A look at the sketch; tap to draw. */
     private View sketchWidget() {
-        FrameLayout box = new FrameLayout(this);
-        preview = new SketchView(this, theme);
-        preview.setClickable(false);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
         Drawable frame = theme.widgetBox();
         box.setBackground(frame != null ? frame : theme.panel());
-        box.addView(preview, new FrameLayout.LayoutParams(-1, dp(170)));
-        TextView hint = text("sketch  \u270e", 13, theme.dim);
-        hint.setPadding(dp(8), dp(4), dp(8), dp(4));
-        box.addView(hint);
-        View touch = new View(this);
-        touch.setBackground(theme.pressable());
-        touch.setContentDescription("Open sketch pad");
-        touch.setOnClickListener(v -> {
+        SketchView pad = new SketchView(this, theme);
+        preview = pad;
+        pad.tool = Drawing.PEN;
+        pad.changed = () -> SketchActivity.store(this, pad.drawing);
+        pad.setContentDescription("Sketch");
+
+        LinearLayout tools = new LinearLayout(this);
+        TextView tool = tool(tools, pad.tool, "Tool");
+        tool.setOnClickListener(v -> {
+            int at = java.util.Arrays.asList(Drawing.TOOLS).indexOf(pad.tool);
+            pad.tool = Drawing.TOOLS[(at + 1) % Drawing.TOOLS.length];
+            tool.setText(pad.tool);
+        });
+        tool(tools, "undo", "Undo").setOnClickListener(v -> {
+            pad.drawing.undo();
+            pad.invalidate();
+            pad.changed.run();
+        });
+        LinearLayout.LayoutParams canvas = new LinearLayout.LayoutParams(-1, sketchHeight());
+        TextView smaller = tool(tools, "-", "Smaller");
+        TextView larger = tool(tools, "+", "Larger");
+        View.OnClickListener resize = v -> {
+            int height = sketchHeight() + dp(v == larger ? 50 : -50);
+            int most = getResources().getDisplayMetrics().heightPixels - dp(200);
+            height = Math.max(dp(120), Math.min(most, height));
+            theme.prefs.edit().putInt("sketchHeight", height).apply();
+            canvas.height = height;
+            pad.setLayoutParams(canvas);
+        };
+        smaller.setOnClickListener(resize);
+        larger.setOnClickListener(resize);
+        tool(tools, "\u2922", "Full screen").setOnClickListener(v -> {
             stay = true;
             startActivity(new Intent(this, SketchActivity.class));
         });
-        box.addView(touch, new FrameLayout.LayoutParams(-1, dp(170)));
+        box.addView(tools);
+        View rule = new View(this);
+        rule.setBackgroundColor(theme.line);
+        box.addView(rule, new LinearLayout.LayoutParams(-1, dp(1)));
+        box.addView(pad, canvas);
         return box;
+    }
+
+    private int sketchHeight() {
+        return theme.prefs.getInt("sketchHeight", dp(220));
+    }
+
+    private TextView tool(LinearLayout bar, String label, String description) {
+        TextView v = text(label, 15, theme.fg);
+        v.setGravity(Gravity.CENTER);
+        v.setBackground(theme.pressable());
+        v.setContentDescription(description);
+        bar.addView(v, new LinearLayout.LayoutParams(0, dp(40), 1));
+        return v;
     }
 
     /** Call before opening a screen that should return to the same space. */
@@ -615,7 +656,7 @@ public final class Main extends Activity {
         field.setTextSize(16);
         field.setTextColor(theme.fg);
         field.setHintTextColor(theme.dim);
-        field.setHint("search  \u2315");
+        field.setHint(theme.searchHint("search"));
         field.setSingleLine(true);
         field.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         LinearLayout found = new LinearLayout(this);
@@ -744,7 +785,7 @@ public final class Main extends Activity {
         Map<String, String> all = Targets.all(this);
         String name = all.get(target());
         if (name == null) name = "an app that was removed";
-        web.setHint((Targets.isEngine(target()) ? "Search the web" : "Ask") + "  \u2315");
+        web.setHint(theme.searchHint(Targets.isEngine(target()) ? "Search the web" : "Ask"));
         note.setTextSize(14);
         note.setTextColor(theme.dim);
         note.setText("with " + name + "  \u25be");
@@ -786,7 +827,7 @@ public final class Main extends Activity {
         search.setHintTextColor(theme.fg);
         search.setTypeface(theme.mono, Typeface.BOLD);
         theme.style(search);
-        search.setHint((drawer.work ? "Work" : "All Apps") + "  \u2315");
+        search.setHint(theme.searchHint(drawer.work ? "Work" : "All Apps"));
         search.setBackground(null);
         search.setSingleLine(true);
         search.setPadding(dp(24), dp(18), dp(24), dp(14));
@@ -1281,11 +1322,7 @@ public final class Main extends Activity {
         if (pins == null) return;
         hideKeyboard();
         Tui menu = new Tui(this, theme, app.label);
-        if (onHome) {
-            int at = pins.ids().indexOf(app.id);
-            if (at > 0) menu.item("[^] move up", () -> move(app, -1));
-            if (at < pins.ids().size() - 1) menu.item("[v] move down", () -> move(app, 1));
-        }
+        if (onHome && pins.ids().size() > 1) menu.item("[^] reorder pinned", this::arrangePins);
         menu.item(pins.has(app.id) ? "[-] unpin" : "[+] pin to home", () -> togglePin(app));
         menu.item("[r] rename", () -> rename(app));
         menu.item("[i] app info", () -> appInfo(app));
@@ -1294,9 +1331,22 @@ public final class Main extends Activity {
         track(menu.show());
     }
 
-    private void move(App app, int by) {
-        pins.move(app.id, by);
-        savePins();
+    /** Move pinned apps up and down as often as needed; home follows along. */
+    private void arrangePins() {
+        Tui w = new Tui(this, theme, "Pinned apps");
+        w.arrange(new Tui.Order() {
+            @Override public List<String> keys() { return new ArrayList<>(pins.ids()); }
+            @Override public String name(String key) {
+                App app = find(key);
+                return app == null ? "(unavailable)" : app.label;
+            }
+            @Override public void move(String key, int by) {
+                pins.move(key, by);
+                savePins();
+            }
+        });
+        w.item("[ done ]", () -> {});
+        track(w.show());
     }
 
     /** Preinstalled apps cannot be uninstalled (app info can disable them). */

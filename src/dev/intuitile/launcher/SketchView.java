@@ -81,6 +81,8 @@ final class SketchView extends View {
         boolean pen = e.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS;
         stylus |= pen;
         if (stylus && !pen) return true;
+        // the pen wins over page swipes and scrolling
+        getParent().requestDisallowInterceptTouchEvent(true);
         float size = Math.max(1, getWidth());
         int action = e.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {

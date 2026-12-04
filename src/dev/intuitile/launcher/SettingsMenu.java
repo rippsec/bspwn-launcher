@@ -178,9 +178,31 @@ final class SettingsMenu {
             w.exact((i + 1) + ". " + name + (name.equals(l.home()) ? "  (home)" : ""),
                     () -> open(space(name)));
         }
+        if (l.spaces.size() > 1) w.item("reorder >", () -> open(arrangeSpaces()));
         w.item("[+] new space >", () -> open(newSpace()));
         w.item("< back", () -> open(main()));
         return w.show();
+    }
+
+    private Dialog arrangeSpaces() {
+        boolean[] changed = {false};
+        Tui w = new Tui(activity, activity.theme, "Order of spaces").limit(8);
+        w.note("Top is the leftmost.");
+        w.arrange(new Tui.Order() {
+            @Override public List<String> keys() {
+                List<String> names = new ArrayList<>();
+                for (Layout.Space s : layout().spaces) names.add(s.name);
+                return names;
+            }
+            @Override public String name(String key) { return key; }
+            @Override public void move(String key, int by) {
+                Layout l = layout();
+                l.move(key, by);
+                activity.theme.prefs.edit().putString("layout", l.text()).apply();
+                changed[0] = true;
+            }
+        });
+        return lasting(w, changed, "spaces", activity.currentSpace());
     }
 
     private Dialog newSpace() {
@@ -209,19 +231,6 @@ final class SettingsMenu {
         Tui w = new Tui(activity, activity.theme, name);
         if (s.kind.equals(Layout.BLANK)) w.item("widgets >", () -> open(widgetsOf(name)));
         w.item("rename >", () -> open(rename(name)));
-        int at = l.spaces.indexOf(s);
-        if (at > 0) {
-            w.item("[<] move left", () -> {
-                l.move(name, -1);
-                save(l, "space:" + name, name);
-            });
-        }
-        if (at < l.spaces.size() - 1) {
-            w.item("[>] move right", () -> {
-                l.move(name, 1);
-                save(l, "space:" + name, name);
-            });
-        }
         if (!name.equals(l.home())) {
             w.item("[*] set as home", () -> {
                 l.setHome(name);
@@ -281,49 +290,61 @@ final class SettingsMenu {
 
     /** Another app's widget: its height, or remove it. */
     private Dialog other(String space, String widget) {
+        boolean[] changed = {false};
         Tui w = new Tui(activity, activity.theme, activity.widgets().label(widget));
         if (widget.startsWith("android:")) {
             int id = Integer.parseInt(widget.substring(8));
             for (int by : new int[] {40, -40}) {
-                w.item(by > 0 ? "[+] taller" : "[-] shorter", () -> {
+                w.again(by > 0 ? "[+] taller" : "[-] shorter", () -> {
                     activity.widgets().resize(id, by);
-                    activity.rebuild("widgets:" + space, space);
+                    changed[0] = true;
                 });
             }
         }
         w.item("[x] remove", () -> {
+            changed[0] = false; // saved and rebuilt right here
             Layout l = layout();
             l.take(widget);
             save(l, "widgets:" + space, space);
         });
-        w.item("< back", () -> open(widgetsOf(space)));
-        return w.show();
+        return lasting(w, changed, "widgets:" + space, space);
     }
 
     private Dialog order(String name) {
-        Layout l = layout();
-        Tui w = new Tui(activity, activity.theme, name + ": order");
-        w.note("Top to bottom. Tap to move.");
-        for (String widget : l.find(name).widgets) {
-            w.exact(activity.widgets().label(widget), () -> open(shift(name, widget)));
-        }
-        w.item("< back", () -> open(widgetsOf(name)));
-        return w.show();
+        boolean[] changed = {false};
+        Tui w = new Tui(activity, activity.theme, name + ": order").limit(8);
+        w.arrange(new Tui.Order() {
+            @Override public List<String> keys() {
+                return new ArrayList<>(layout().find(name).widgets);
+            }
+            @Override public String name(String key) { return activity.widgets().label(key); }
+            @Override public void move(String key, int by) {
+                Layout l = layout();
+                l.shift(key, by);
+                activity.theme.prefs.edit().putString("layout", l.text()).apply();
+                changed[0] = true;
+            }
+        });
+        return lasting(w, changed, "widgets:" + name, name);
     }
 
-    private Dialog shift(String name, String widget) {
-        Layout l = layout();
-        Tui w = new Tui(activity, activity.theme, activity.widgets().label(widget));
-        w.item("[^] move up", () -> {
-            l.shift(widget, -1);
-            save(l, "order:" + name, name);
+    /**
+     * Shows a window whose changes are saved as they happen. The screen is rebuilt
+     * once, when it closes; "[ done ]" then returns to the window named "back".
+     */
+    private Dialog lasting(Tui w, boolean[] changed, String back, String space) {
+        boolean[] done = {false};
+        w.item("[ done ]", () -> done[0] = true);
+        Dialog d = w.show();
+        d.setOnDismissListener(x -> {
+            if (activity.isDestroyed()) return;
+            // after the row's own command, which runs right after dismissing
+            activity.getWindow().getDecorView().post(() -> {
+                if (changed[0]) activity.rebuild(done[0] ? back : null, space);
+                else if (done[0] && back != null) show(back);
+            });
         });
-        w.item("[v] move down", () -> {
-            l.shift(widget, 1);
-            save(l, "order:" + name, name);
-        });
-        w.item("< back", () -> open(order(name)));
-        return w.show();
+        return d;
     }
 
     private Dialog lines() {
@@ -358,37 +379,28 @@ final class SettingsMenu {
     }
 
     private Dialog arrange() {
-        Tui w = new Tui(activity, activity.theme, "Arrange indicators");
-        Pins order = indicators();
-        w.note("Left to right. Tap to move.");
-        for (int i = 0; i < order.ids().size(); i++) {
-            String name = order.ids().get(i);
-            w.item((i + 1) + ". " + name + (activity.theme.on(name) ? "" : " (off)"),
-                    () -> open(move(name)));
-        }
-        w.item("< back", () -> open(main()));
-        return w.show();
-    }
-
-    private Dialog move(String name) {
-        Tui w = new Tui(activity, activity.theme, Palette.title(name));
-        int at = indicators().ids().indexOf(name);
-        if (at > 0) w.item("[<] move left", () -> shift(name, -1));
-        if (at < StatusRow.INDICATORS.length - 1) w.item("[>] move right", () -> shift(name, 1));
-        w.item("< back", () -> open(arrange()));
-        return w.show();
+        boolean[] changed = {false};
+        Tui w = new Tui(activity, activity.theme, "Indicator order");
+        w.note("Top is the leftmost.");
+        w.arrange(new Tui.Order() {
+            @Override public List<String> keys() { return new ArrayList<>(indicators().ids()); }
+            @Override public String name(String key) {
+                return key + (activity.theme.on(key) ? "" : " (off)");
+            }
+            @Override public void move(String key, int by) {
+                Pins order = indicators();
+                order.move(key, by);
+                activity.theme.prefs.edit().putString("order", order.save()).apply();
+                changed[0] = true;
+            }
+        });
+        return lasting(w, changed, "main", activity.currentSpace());
     }
 
     private Pins indicators() {
         return Pins.order(activity.theme.prefs.getString("order", ""), StatusRow.INDICATORS);
     }
 
-    private void shift(String name, int by) {
-        Pins order = indicators();
-        order.move(name, by);
-        activity.theme.prefs.edit().putString("order", order.save()).apply();
-        apply("arrange");
-    }
 
     private Dialog appIcons() {
         Tui w = new Tui(activity, activity.theme, "App icons");

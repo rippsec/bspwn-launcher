@@ -23,6 +23,13 @@ import android.widget.TextView;
 final class Tui {
     interface Input { void done(String text); }
 
+    /** A list that can be rearranged: its entries, their names, and one step up or down. */
+    interface Order {
+        java.util.List<String> keys();
+        String name(String key);
+        void move(String key, int by);
+    }
+
     private final Theme theme;
     private final Context context;
     final Dialog dialog;
@@ -116,6 +123,49 @@ final class Tui {
         });
         rows.addView(field, new LinearLayout.LayoutParams(-1, -2));
         return item("[ OK ]", () -> done.done(field.getText().toString().trim()));
+    }
+
+    /** Rows with up and down buttons; the window stays open however often they are tapped. */
+    Tui arrange(Order order) {
+        LinearLayout list = new LinearLayout(context);
+        list.setOrientation(LinearLayout.VERTICAL);
+        fill(list, order);
+        return view(list);
+    }
+
+    private void fill(LinearLayout list, Order order) {
+        list.removeAllViews();
+        java.util.List<String> keys = order.keys();
+        for (int i = 0; i < keys.size(); i++) {
+            String key = keys.get(i);
+            LinearLayout row = new LinearLayout(context);
+            TextView name = label(order.name(key), theme.fg);
+            name.setSingleLine(true);
+            row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+            for (int by : new int[] {-1, 1}) {
+                boolean possible = by < 0 ? i > 0 : i < keys.size() - 1;
+                TextView arrow = label(by < 0 ? "[^]" : "[v]", possible ? theme.fg : theme.line);
+                arrow.setContentDescription((by < 0 ? "Move up " : "Move down ") + order.name(key));
+                if (possible) {
+                    arrow.setBackground(theme.pressable());
+                    arrow.setOnClickListener(v -> {
+                        order.move(key, by);
+                        fill(list, order);
+                    });
+                }
+                row.addView(arrow);
+            }
+            list.addView(row);
+        }
+    }
+
+    /** A row that acts and leaves the window open. */
+    Tui again(String text, Runnable command) {
+        TextView row = label(Palette.title(text), theme.fg);
+        row.setBackground(theme.pressable());
+        row.setOnClickListener(v -> command.run());
+        rows.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        return this;
     }
 
     /** At most this many rows at once; the rest scroll. */

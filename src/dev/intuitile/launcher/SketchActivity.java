@@ -47,12 +47,16 @@ public final class SketchActivity extends Activity {
         }
     }
 
-    private void save() {
-        try (OutputStream out = new FileOutputStream(file(this))) {
-            out.write(pad.drawing.text().getBytes("UTF-8"));
+    static void store(Context c, Drawing drawing) {
+        try (OutputStream out = new FileOutputStream(file(c))) {
+            out.write(drawing.text().getBytes("UTF-8"));
         } catch (IOException e) {
-            Toast.makeText(this, "Sketch not saved: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            Toast.makeText(c, "Sketch not saved: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
+    }
+
+    private void save() {
+        store(this, pad.drawing);
     }
 
     @Override public void onCreate(Bundle state) {

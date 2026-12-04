@@ -8,6 +8,9 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.widget.TextView;
+import android.text.SpannableString;
+import android.text.TextPaint;
+import android.text.style.MetricAffectingSpan;
 import android.graphics.drawable.StateListDrawable;
 
 /** The user's look and widget choices, read from preferences. */
@@ -75,6 +78,16 @@ final class Theme {
         GradientDrawable box = panel == null ? new GradientDrawable() : (GradientDrawable) panel;
         box.setStroke(dp(1), line);
         return box;
+    }
+
+    /** A hint with the magnifier in front, drawn from the icon font. */
+    CharSequence searchHint(String text) {
+        SpannableString s = new SpannableString(Format.glyph(983881) + "  " + text);
+        s.setSpan(new MetricAffectingSpan() {
+            @Override public void updateDrawState(TextPaint p) { p.setTypeface(icons); }
+            @Override public void updateMeasureState(TextPaint p) { p.setTypeface(icons); }
+        }, 0, Format.glyph(983881).length(), 0);
+        return s;
     }
 
     String name() {
