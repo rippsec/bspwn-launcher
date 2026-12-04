@@ -48,6 +48,7 @@ import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.ScrollView;
 import android.widget.TextClock;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -136,8 +137,9 @@ public final class Main extends Activity {
     private Pager pager;
     private LinearLayout pinned;
     private Sliders sliders;
-    /** The home page's position: 1 when the web search page is before it. */
-    private int home;
+    Layout layout;
+    /** The page of the space chosen as home. */
+    private View homeView;
     private EditText web;
     private Tray tray;
     /** Fills the space behind the navigation buttons (and the keyboard). */
@@ -179,21 +181,16 @@ public final class Main extends Activity {
             root.addView(tray, new LinearLayout.LayoutParams(-1, dp(32)));
         }
         pager = new Pager(this);
-        web = null;
-        home = 0;
-        if (theme.prefs.getBoolean("webPage", true)) {
-            pager.addView(webPage());
-            home = 1;
-        }
-        pager.addView(homePage());
         personal = new Drawer(false);
         work = new Drawer(true);
-        pager.addView(drawerPage(personal));
+        layout = layout(theme);
+        buildPages();
         pager.listener = page -> {
             drawDots(page);
-            if (page == home) resetDrawers();
-            else if (page < home) openKeyboard(web);
-            else openKeyboard((page == home + 1 ? personal : work).search);
+            Layout.Space space = space(page);
+            if (page == home() || space.kind.equals(Layout.BLANK)) resetDrawers();
+            else if (space.kind.equals(Layout.SEARCH)) openKeyboard(web);
+            else openKeyboard((space.kind.equals(Layout.APPS) ? personal : work).search);
         };
         root.addView(pager, new LinearLayout.LayoutParams(-1, 0, 1));
         dots = text("", 14, theme.dim);
@@ -218,8 +215,15 @@ public final class Main extends Activity {
             }
             return insets;
         });
-        pager.show(home, false);
-        drawDots(home);
+        // after a settings change, stay on the space that was being edited
+        String at = getIntent().getStringExtra("space");
+        getIntent().removeExtra("space");
+        int first = home();
+        for (int i = 0; i < pager.getChildCount(); i++) {
+            if (space(i).name.equals(at)) first = i;
+        }
+        pager.show(first, false);
+        drawDots(pager.page());
         setContentView(root);
 
         launcher.registerCallback(packages);
@@ -230,6 +234,54 @@ public final class Main extends Activity {
             getIntent().removeExtra("settings");
             new SettingsMenu(this).show(reopen);
         }
+    }
+
+    /** The saved spaces; the first time, made from the earlier home screen settings. */
+    static Layout layout(Theme theme) {
+        String saved = theme.prefs.getString("layout", null);
+        if (saved != null) return Layout.parse(saved);
+        List<String> widgets = new ArrayList<>();
+        if (theme.on("notifications")) widgets.add("notices");
+        if (theme.prefs.getBoolean("sliders", false)) widgets.add("sliders");
+        if (theme.on("clock") || theme.on("date")) widgets.add("clock");
+        if (theme.on("battery") || theme.on("weather") || theme.on("lamp")) widgets.add("status");
+        if (theme.on("media")) widgets.add("media");
+        widgets.add("pinned");
+        return Layout.starting(theme.prefs.getBoolean("webPage", true), widgets);
+    }
+
+    private void buildPages() {
+        web = null;
+        homeNotices = null;
+        sliders = null;
+        status = null;
+        media = null;
+        pinned = null;
+        homeView = null;
+        View firstBlank = null;
+        for (Layout.Space s : layout.spaces) {
+            if (s.kind.equals(Layout.WORK)) continue; // added once work apps are known
+            View page = s.kind.equals(Layout.SEARCH) ? webPage()
+                    : s.kind.equals(Layout.APPS) ? drawerPage(personal) : widgetPage(s);
+            page.setTag(s);
+            pager.addView(page);
+            if (s.name.equals(layout.home())) homeView = page;
+            if (firstBlank == null && s.kind.equals(Layout.BLANK)) firstBlank = page;
+        }
+        if (homeView == null) homeView = firstBlank;
+    }
+
+    private Layout.Space space(int page) {
+        return (Layout.Space) pager.getChildAt(page).getTag();
+    }
+
+    private int home() {
+        return pager.indexOfChild(homeView);
+    }
+
+    /** The name of the space on screen. */
+    String currentSpace() {
+        return space(pager.page()).name;
     }
 
     private static void resize(View v, int height) {
@@ -269,7 +321,8 @@ public final class Main extends Activity {
     }
 
     /** Applies changed settings and returns to the settings window that was open. */
-    void rebuild(String reopen) {
+    void rebuild(String reopen, String space) {
+        getIntent().putExtra("space", space);
         getIntent().putExtra("settings", reopen);
         recreate();
     }
@@ -294,7 +347,7 @@ public final class Main extends Activity {
             try {
                 Wallpaper.save(getApplicationContext(), picture);
                 theme.prefs.edit().remove("wallColour").apply();
-                runOnUiThread(() -> rebuild("wallpaper"));
+                runOnUiThread(() -> rebuild("wallpaper", currentSpace()));
             } catch (IOException | SecurityException e) {
                 runOnUiThread(() -> Toast.makeText(this,
                         "Wallpaper failed: " + e.getMessage(), Toast.LENGTH_LONG).show());
@@ -313,7 +366,7 @@ public final class Main extends Activity {
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         closeWindow();
-        pager.show(home, true);
+        pager.show(home(), true);
         resetDrawers();
     }
 
@@ -351,16 +404,17 @@ public final class Main extends Activity {
         if (tray != null) tray.stop();
         if (media != null) media.stop();
         MediaAccess.watcher = null;
-        pager.show(home, false);
+        pager.show(home(), false);
         resetDrawers();
     }
 
     /** A launcher never exits: back returns to the clock. */
     @Override public void onBackPressed() {
-        pager.show(home, true);
+        pager.show(home(), true);
     }
 
-    private View homePage() {
+    /** A blank space filled with its widgets, in order. */
+    private View widgetPage(Layout.Space space) {
         LinearLayout page = column();
         page.setPadding(dp(32), 0, dp(32), 0);
         // a long press on empty space: rows and buttons keep their own
@@ -369,53 +423,89 @@ public final class Main extends Activity {
             return true;
         });
         doubleTapLocks(page);
-        homeNotices = null;
-        if (theme.on("notifications")) {
-            homeNotices = text("", 15, theme.dim);
-            homeNotices.setGravity(Gravity.CENTER);
-            homeNotices.setMinHeight(dp(48));
-            Drawable box = theme.widgetBox();
-            homeNotices.setBackground(box == null ? theme.pressable()
-                    : new LayerDrawable(new Drawable[] {box, theme.pressable()}));
-            homeNotices.setOnClickListener(v -> showNotices());
-            LinearLayout.LayoutParams top = new LinearLayout.LayoutParams(-1, -2);
-            top.topMargin = dp(20);
-            page.addView(homeNotices, top);
-        }
-        sliders = null;
-        if (theme.prefs.getBoolean("sliders", false)) {
-            sliders = new Sliders(this, theme);
-            sliders.setBackground(theme.widgetBox());
-            LinearLayout.LayoutParams top = new LinearLayout.LayoutParams(-1, -2);
-            top.topMargin = dp(12);
-            page.addView(sliders, top);
+
+        // notifications and sliders listed first stay at the top; the rest is centred
+        int top = 0;
+        while (top < space.widgets.size() && (space.widgets.get(top).equals("notices")
+                || space.widgets.get(top).equals("sliders"))) {
+            add(page, space.widgets.get(top), dp(top == 0 ? 20 : 12));
+            top++;
         }
         page.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
-        LinearLayout time = new LinearLayout(this);
-        time.setOrientation(LinearLayout.VERTICAL);
-        if (theme.on("clock")) time.addView(clock("HH:mm", "h:mm", 56, theme.fg));
-        if (theme.on("date")) time.addView(clock("EEE, MMM d", "EEE, MMM d", 16, theme.dim));
-        time.setBackground(theme.widgetBox());
-        time.setPadding(0, dp(4), 0, dp(8));
-        page.addView(time);
-        status = null;
-        if (theme.on("battery") || theme.on("weather") || theme.on("lamp")) {
-            status = new StatusRow(this, theme);
-            LinearLayout.LayoutParams under = new LinearLayout.LayoutParams(-1, -2);
-            under.topMargin = dp(12);
-            status.setBackground(theme.widgetBox());
-            page.addView(status, under);
+        for (int i = top; i < space.widgets.size(); i++) {
+            add(page, space.widgets.get(i), i == top ? 0 : dp(12));
         }
-        media = null;
-        if (theme.on("media")) {
-            media = new MediaBar(this, theme);
-            LinearLayout.LayoutParams below = new LinearLayout.LayoutParams(-1, -2);
-            below.topMargin = dp(12);
-            media.setBackground(theme.widgetBox());
-            media.setPadding(dp(8), 0, dp(8), 0);
-            page.addView(media, below);
+        page.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
+        if (space.widgets.isEmpty()) {
+            TextView hint = text("hold to add widgets", 14, theme.dim);
+            hint.setGravity(Gravity.CENTER);
+            page.addView(hint, 1);
         }
-        page.addView(new View(this), new LinearLayout.LayoutParams(-1, dp(12)));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.addView(page);
+        return scroll;
+    }
+
+    private void add(LinearLayout page, String widget, int gap) {
+        View view = widget(widget);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.topMargin = gap;
+        page.addView(view, p);
+    }
+
+    private View widget(String name) {
+        switch (name) {
+            case "notices":
+                homeNotices = button("");
+                homeNotices.setOnClickListener(v -> showNotices());
+                return homeNotices;
+            case "sliders":
+                sliders = new Sliders(this, theme);
+                sliders.setBackground(theme.widgetBox());
+                return sliders;
+            case "clock":
+                LinearLayout time = new LinearLayout(this);
+                time.setOrientation(LinearLayout.VERTICAL);
+                if (theme.on("clock")) time.addView(clock("HH:mm", "h:mm", 56, theme.fg));
+                if (theme.on("date")) time.addView(clock("EEE, MMM d", "EEE, MMM d", 16, theme.dim));
+                time.setBackground(theme.widgetBox());
+                time.setPadding(0, dp(4), 0, dp(8));
+                return time;
+            case "status":
+                status = new StatusRow(this, theme);
+                status.setBackground(theme.widgetBox());
+                return status;
+            case "media":
+                media = new MediaBar(this, theme);
+                media.setBackground(theme.widgetBox());
+                media.setPadding(dp(8), 0, dp(8), 0);
+                return media;
+            case "apps button":
+            case "work button":
+                boolean ofWork = name.equals("work button");
+                TextView open = button((ofWork ? "Work apps" : "Apps") + "  \u2315");
+                open.setOnClickListener(v -> findApp(ofWork));
+                return open;
+            default:
+                return pinnedBox();
+        }
+    }
+
+    /** A one line widget that does something when tapped. */
+    private TextView button(String label) {
+        TextView v = text(label, 15, theme.fg);
+        v.setGravity(Gravity.CENTER);
+        v.setMinHeight(dp(48));
+        Drawable box = theme.widgetBox();
+        v.setBackground(box == null ? theme.pressable()
+                : new LayerDrawable(new Drawable[] {box, theme.pressable()}));
+        return v;
+    }
+
+    private View pinnedBox() {
         pinned = column();
         pinned.setShowDividers(theme.prefs.getBoolean("pinnedLines", true)
                 ? LinearLayout.SHOW_DIVIDER_MIDDLE : LinearLayout.SHOW_DIVIDER_NONE);
@@ -428,9 +518,62 @@ public final class Main extends Activity {
         if (theme.panel() != null) box.setColor((theme.bg & 0x00ffffff) | 0xc8000000);
         pinned.setBackground(box);
         pinned.setPadding(dp(1), dp(1), dp(1), dp(1));
-        page.addView(pinned);
-        page.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
-        return page;
+        if (pins != null) drawPins();
+        return pinned;
+    }
+
+    /** The apps list as a window: type to narrow it down, tap to open. */
+    private void findApp(boolean ofWork) {
+        Tui w = new Tui(this, theme, ofWork ? "Work apps" : "Apps").limit(7);
+        EditText field = new EditText(this);
+        field.setTypeface(theme.mono);
+        field.setTextSize(16);
+        field.setTextColor(theme.fg);
+        field.setHintTextColor(theme.dim);
+        field.setHint("search  \u2315");
+        field.setSingleLine(true);
+        field.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        LinearLayout found = new LinearLayout(this);
+        found.setOrientation(LinearLayout.VERTICAL);
+        List<App> shown = new ArrayList<>();
+        Runnable list = () -> {
+            String q = field.getText().toString().trim().toLowerCase(Locale.getDefault());
+            shown.clear();
+            found.removeAllViews();
+            for (App a : apps) {
+                String names = (a.label + "\n" + a.original).toLowerCase(Locale.getDefault());
+                if (a.work == ofWork && names.contains(q)) shown.add(a);
+            }
+            Collections.sort(shown, sort.order());
+            for (App a : shown) {
+                TextView row = row();
+                row.setText(marked(a));
+                row.setTextSize(16);
+                row.setBackground(theme.pressable());
+                row.setOnClickListener(v -> {
+                    w.dialog.dismiss();
+                    launch(a);
+                });
+                found.addView(row);
+            }
+            if (shown.isEmpty()) found.addView(text("  nothing found", 14, theme.dim));
+        };
+        field.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) { list.run(); }
+        });
+        field.setOnEditorActionListener((v, action, event) -> {
+            if (!shown.isEmpty()) {
+                w.dialog.dismiss();
+                launch(shown.get(0));
+            }
+            return true;
+        });
+        list.run();
+        w.view(field);
+        w.view(found);
+        track(w.show());
     }
 
     /** Two taps on empty space of this page turn the screen off. */
@@ -704,17 +847,38 @@ public final class Main extends Activity {
     }
 
     /** The work page exists only while there are work apps. */
+    /** The work page exists only while there are work apps. */
     private void syncWorkPage() {
         boolean wanted = false;
         for (App a : apps) wanted |= a.work;
-        boolean present = pager.getChildCount() > home + 2;
-        if (wanted && !present) {
+        int index = 0;
+        Layout.Space space = null;
+        for (Layout.Space s : layout.spaces) {
+            if (s.kind.equals(Layout.WORK)) {
+                space = s;
+                break;
+            }
+            index++;
+        }
+        boolean present = work.page != null && work.page.getParent() == pager;
+        int at = pager.page();
+        View on = pager.getChildAt(at);
+        if (space != null && wanted && !present) {
             if (work.page == null) drawerPage(work);
-            pager.addView(work.page);
+            work.page.setTag(space);
+            pager.addView(work.page, Math.min(index, pager.getChildCount()));
+            if (space.name.equals(layout.home())) {
+                boolean wasHome = on == homeView;
+                homeView = work.page;
+                if (wasHome) on = homeView;
+            }
         } else if (!wanted && present) {
-            if (pager.page() == home + 2) pager.show(home + 1, false);
+            if (homeView == work.page) homeView = pager.getChildAt(index == 0 ? 1 : 0);
+            if (on == work.page) on = homeView;
             pager.removeView(work.page);
         }
+        // stay on the same page although positions may have moved
+        pager.show(pager.indexOfChild(on), false);
         drawDots(pager.page());
     }
 
@@ -1083,6 +1247,7 @@ public final class Main extends Activity {
     }
 
     private void drawPins() {
+        if (pinned == null) return; // no space holds the pinned apps
         pinned.removeAllViews();
         for (int i = 0; i < Pins.MAX; i++) {
             App app = i < pins.ids().size() ? find(pins.ids().get(i)) : null;
@@ -1091,7 +1256,13 @@ public final class Main extends Activity {
             if (app == null) {
                 row.setText("+");
                 row.setTextColor(theme.line);
-                row.setOnClickListener(v -> pager.show(home + 1, true));
+                row.setOnClickListener(v -> {
+                    if (layout.has(Layout.APPS) && personal.page != null) {
+                        pager.show(pager.indexOfChild(personal.page), true);
+                    } else {
+                        findApp(false);
+                    }
+                });
             } else {
                 row.setText(marked(app));
                 icon(row, app);
@@ -1154,7 +1325,7 @@ public final class Main extends Activity {
     private void openKeyboard(EditText field) {
         field.post(() -> {
             // the swipe may already have gone back by now
-            if (pager.page() == home) return;
+            if (pager.page() == home() && space(home()).kind.equals(Layout.BLANK)) return;
             field.requestFocus();
             ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
                     .showSoftInput(field, InputMethodManager.SHOW_IMPLICIT);
@@ -1167,9 +1338,10 @@ public final class Main extends Activity {
     }
 
     private void drawDots(int page) {
-        dots.setBackgroundColor(page == home ? 0 : theme.scrim());
-        if (tray != null) tray.setBackgroundColor(page == home ? 0 : theme.scrim());
-        below.setBackgroundColor(page == home ? 0 : theme.scrim());
+        boolean plain = space(page).kind.equals(Layout.BLANK);
+        dots.setBackgroundColor(plain ? 0 : theme.scrim());
+        if (tray != null) tray.setBackgroundColor(plain ? 0 : theme.scrim());
+        below.setBackgroundColor(plain ? 0 : theme.scrim());
         StringBuilder s = new StringBuilder();
         for (int i = 0; i < pager.getChildCount(); i++) {
             if (i > 0) s.append("  ");
@@ -1183,6 +1355,8 @@ public final class Main extends Activity {
         v.setOrientation(LinearLayout.VERTICAL);
         // keeps the search field from grabbing focus (and the keyboard) on start
         v.setFocusableInTouchMode(true);
+        // or a Back or arrow key leaves a grey wash over the whole screen
+        if (Build.VERSION.SDK_INT >= 26) v.setDefaultFocusHighlightEnabled(false);
         return v;
     }
 

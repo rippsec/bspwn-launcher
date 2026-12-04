@@ -3,6 +3,9 @@
 A minimal, text-only Android home screen in the colours of the [bspwn](https://github.com/rippsec/bspwn) desktop.
 Plain Java, no libraries, no background work of its own. Android 5.0 or newer.
 
+- **Spaces:** the screens you swipe between. Add blank ones, rename, reorder or delete them and pick which is
+  home (hold an empty spot). Widgets (notifications, sliders, clock, status row, media, pinned apps, and
+  buttons that open the app or work list) can be placed in any blank space. Search, apps and work are spaces too.
 - **Home:** clock, date, battery, weather and lamp (reorderable in settings), media controls and up to six pinned apps.
 - **Weather:** tap "enable weather" to allow approximate location, or long-press to type a city instead.
   Coordinates are rounded (to about 10 km from location) and sent to [Open-Meteo](https://open-meteo.com/)
