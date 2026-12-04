@@ -600,7 +600,7 @@ public final class Main extends Activity {
         LinearLayout book = new LinearLayout(this);
         TextView lock = tool(book, "", "Lock");
         Runnable locking = () -> {
-            pad.locked = theme.prefs.getBoolean("sketchLocked", false);
+            pad.locked = theme.prefs.getBoolean("sketchLocked", true);
             lock.setText(Format.glyph(pad.locked ? 983870 : 987078));
             lock.setContentDescription(pad.locked ? "Unlock drawing" : "Lock drawing");
             theme.mark(lock, pad.locked);
