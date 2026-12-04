@@ -92,7 +92,7 @@ final class Sliders extends LinearLayout {
     private void setBrightness(float fraction) {
         Context c = getContext();
         if (Build.VERSION.SDK_INT >= 23 && !Settings.System.canWrite(c)) {
-            Toast.makeText(c, "Allow bspwn to modify system settings to change brightness",
+            Toast.makeText(c, "Allow bspwn-launcher to modify system settings to change brightness",
                     Toast.LENGTH_LONG).show();
             try {
                 c.startActivity(new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,

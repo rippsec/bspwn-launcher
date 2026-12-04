@@ -1,4 +1,4 @@
-# bspwn launcher
+# bspwn-launcher
 
 A minimal, text-only Android home screen in the colours of the [bspwn](https://github.com/rippsec/bspwn) desktop.
 Plain Java, no libraries, no background work of its own. Android 5.0 or newer.
@@ -70,7 +70,7 @@ Needs JDK 17+, `zip`, and an Android SDK with `platforms;android-35` and `build-
 (set `ANDROID_HOME` to its location; `JAVA_HOME` is used when set).
 
 ```sh
-./build.sh            # build/launcher.apk
+./build.sh            # build/bspwn-launcher.apk
 ./build.sh install    # build and install over adb
 ```
 
