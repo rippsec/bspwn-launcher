@@ -26,7 +26,8 @@ final class Backup {
 
     private static final List<String> FLAGS = Arrays.asList("fullscreen", "sliders", "webPage",
             "widgetFrames", "pinnedFrame", "pinnedLines", "listLines", "doubleTap", "notifications",
-            "clock", "date", "battery", "weather", "lamp", "dots", "media");
+            "clock", "date", "battery", "weather", "lamp", "dots", "media", "drawerKeyboard",
+            "sketchLocked");
 
     final List<Entry> entries = new ArrayList<>();
     /** Lines that were not accepted. */

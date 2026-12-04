@@ -71,6 +71,11 @@ final class SettingsMenu {
             if (t.on("weather")) w.item("weather place .. >", activity::askPlace);
         }
         if (section(w, open, "apps")) {
+            boolean keyboard = t.prefs.getBoolean("drawerKeyboard", true);
+            w.item("auto keyboard .. " + (keyboard ? "On" : "Off"), () -> {
+                t.prefs.edit().putBoolean("drawerKeyboard", !keyboard).apply();
+                apply("main");
+            });
             String appIcons = t.prefs.getString("icons", AppIcons.STYLES[0]);
             w.item("app icons ...... " + Palette.title(appIcons), () -> open(appIcons()));
             String marks = t.prefs.getString("marks", Marks.STYLES[0]);

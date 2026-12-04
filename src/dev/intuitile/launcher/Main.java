@@ -199,7 +199,11 @@ public final class Main extends Activity {
             Layout.Space space = space(page);
             if (page == home() || space.kind.equals(Layout.BLANK)) resetDrawers();
             else if (space.kind.equals(Layout.SEARCH)) openKeyboard(web);
-            else openKeyboard((space.kind.equals(Layout.APPS) ? personal : work).search);
+            else if (theme.prefs.getBoolean("drawerKeyboard", true)) {
+                openKeyboard((space.kind.equals(Layout.APPS) ? personal : work).search);
+            } else {
+                hideKeyboard(); // it may be open from the page before
+            }
         };
         root.addView(pager, new LinearLayout.LayoutParams(-1, 0, 1));
         dots = text("", 14, theme.dim);
