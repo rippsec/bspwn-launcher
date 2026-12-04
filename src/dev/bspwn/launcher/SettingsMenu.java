@@ -5,6 +5,8 @@ import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -268,18 +270,63 @@ final class SettingsMenu {
                 toast("No file picker on this phone");
             }
         });
+        w.item("solid colour >", () -> open(solid()));
         if (Wallpaper.file(activity).exists()) {
-            int shade = activity.theme.prefs.getInt("shade", 40);
-            w.item("shade: " + shade + "%", () -> {
-                activity.theme.prefs.edit().putInt("shade", (shade + 20) % 100).apply();
-                apply("wallpaper");
-            });
+            shade(w);
             w.item("remove picture", () -> {
                 if (!Wallpaper.file(activity).delete()) toast("Could not remove the picture");
                 apply("wallpaper");
             });
+        } else if (activity.theme.prefs.contains("wallColour")) {
+            w.item("use the theme background", () -> {
+                activity.theme.prefs.edit().remove("wallColour").apply();
+                apply("wallpaper");
+            });
         }
         w.item("< back", () -> open(main()));
+        return w.show();
+    }
+
+    /** How strongly the picture is covered by the background colour: 0 to 90%. */
+    private void shade(Tui w) {
+        Theme t = activity.theme;
+        TextView label = new TextView(activity);
+        label.setTypeface(t.mono);
+        label.setTextSize(16);
+        label.setTextColor(t.fg);
+        label.setPadding(t.dp(12), t.dp(8), t.dp(12), 0);
+        int[] ends = t.barColours();
+        SeekBar bar = new SeekBar(activity, ends[0], ends[1]);
+        bar.live = true;
+        int now = t.prefs.getInt("shade", 40);
+        label.setText("Shade " + now + "%");
+        bar.show(now / 90f);
+        bar.listener = fraction -> {
+            int value = Math.round(fraction * 90);
+            if (value == t.prefs.getInt("shade", 40)) return;
+            t.prefs.edit().putInt("shade", value).apply();
+            label.setText("Shade " + value + "%");
+            activity.paintWindow(); // preview behind the window
+        };
+        w.view(label);
+        LinearLayout pad = new LinearLayout(activity);
+        pad.setPadding(t.dp(16), 0, t.dp(16), 0);
+        pad.addView(bar, new LinearLayout.LayoutParams(-1, t.dp(44)));
+        w.view(pad);
+    }
+
+    private Dialog solid() {
+        Tui w = new Tui(activity, activity.theme, "Solid colour");
+        Picker picker = new Picker(activity, activity.theme, 0, Wallpaper.solid(activity.theme));
+        w.view(picker);
+        w.item("[ use this colour ]", () -> {
+            if (Wallpaper.file(activity).exists() && !Wallpaper.file(activity).delete()) {
+                toast("Could not remove the picture");
+            }
+            activity.theme.prefs.edit().putInt("wallColour", picker.colour()).apply();
+            apply("wallpaper");
+        });
+        w.item("< back", () -> open(wallpaper()));
         return w.show();
     }
 

@@ -17,12 +17,16 @@ final class Picker extends LinearLayout {
     private float stretch = 1;
 
     Picker(Context c, Theme theme, int role) {
+        this(c, theme, role, theme.colour(role));
+    }
+
+    Picker(Context c, Theme theme, int role, int start) {
         super(c);
         this.theme = theme;
         this.role = role;
         setOrientation(VERTICAL);
         setPadding(theme.dp(12), 0, theme.dp(12), 0);
-        Color.colorToHSV(theme.colour(role), hsv);
+        Color.colorToHSV(start, hsv);
 
         sample = text("");
         sample.setGravity(Gravity.CENTER);
@@ -76,7 +80,8 @@ final class Picker extends LinearLayout {
         LinearLayout row = new LinearLayout(getContext());
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.addView(text(name), new LayoutParams(theme.dp(96), -2));
-        SeekBar bar = new SeekBar(getContext(), theme.fg, theme.line);
+        int[] ends = theme.barColours();
+        SeekBar bar = new SeekBar(getContext(), ends[0], ends[1]);
         bar.live = true;
         row.addView(bar, new LayoutParams(0, theme.dp(40), 1));
         addView(row);

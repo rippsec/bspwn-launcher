@@ -11,9 +11,10 @@ Plain Java, no libraries, no background work of its own. Android 5.0 or newer.
 - **Media controls:** title, progress bar (tap or drag to seek) and previous / play / next for whatever is playing; tap the title to open the player.
   Android requires **notification access** for this (tap the hint on the home screen).
 - **Sorting:** name A-Z or Z-A, newest installed, or most used (counts only launches made from this launcher).
-- **Swipe left:** every app, alphabetical. Type to filter; the keyboard's Go key opens the first match.
+- **Swipe left:** every app, alphabetical, with the keyboard ready. Type to filter; the keyboard's Go key opens the first match.
 - **Long-press:** a text menu to pin, unpin, rename, open app info or uninstall (Android asks to confirm); pinned apps can also be moved up and down.
-- **Settings** (gear above the app list): 18 colour themes, a colour wheel or hex codes, saving your own themes, wallpaper, which widgets
+- **Settings** (gear above the app list): 18 colour themes, a colour wheel or hex codes, saving your own themes, wallpaper (a picture with adjustable shade, or a solid colour; also a long press on
+  empty home screen space), which widgets
   show, the style of the audio buttons and of the notification marks.
 - **Notifications:** with notification access, a section at the top of each app list, and a line at the top of
   the home screen, show the apps with unread ones. Apps also get a red mark (`*`, `[3]`, `[!]` or off). Swiping a

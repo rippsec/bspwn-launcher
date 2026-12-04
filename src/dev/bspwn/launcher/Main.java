@@ -163,6 +163,7 @@ public final class Main extends Activity {
         pager.listener = page -> {
             drawDots(page);
             if (page == 0) resetDrawers();
+            else openKeyboard(page == 1 ? personal : work);
         };
         root.addView(pager, new LinearLayout.LayoutParams(-1, 0, 1));
         dots = text("", 14, theme.dim);
@@ -183,14 +184,15 @@ public final class Main extends Activity {
         }
     }
 
-    private void paintWindow() {
+    void paintWindow() {
         Window w = getWindow();
         w.setBackgroundDrawable(Wallpaper.background(this, theme));
-        w.setStatusBarColor(theme.bg);
-        w.setNavigationBarColor(theme.bg);
+        int bars = Wallpaper.file(this).exists() ? theme.bg : Wallpaper.solid(theme);
+        w.setStatusBarColor(bars);
+        w.setNavigationBarColor(bars);
         // dark status and navigation icons on a light background
         int flags = 0;
-        if (Palette.light(theme.bg)) {
+        if (Palette.light(bars)) {
             flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
             if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
         }
@@ -222,6 +224,7 @@ public final class Main extends Activity {
         new Thread(() -> {
             try {
                 Wallpaper.save(getApplicationContext(), picture);
+                theme.prefs.edit().remove("wallColour").apply();
                 runOnUiThread(() -> rebuild("wallpaper"));
             } catch (IOException | SecurityException e) {
                 runOnUiThread(() -> Toast.makeText(this,
@@ -281,6 +284,11 @@ public final class Main extends Activity {
     private View homePage() {
         LinearLayout page = column();
         page.setPadding(dp(32), 0, dp(32), 0);
+        // a long press on empty space: rows and buttons keep their own
+        page.setOnLongClickListener(v -> {
+            new SettingsMenu(this).show("wallpaper");
+            return true;
+        });
         homeNotices = null;
         if (theme.on("notifications")) {
             homeNotices = text("", 15, theme.dim);
@@ -288,7 +296,9 @@ public final class Main extends Activity {
             homeNotices.setMinHeight(dp(48));
             homeNotices.setBackground(theme.pressable());
             homeNotices.setOnClickListener(v -> showNotices());
-            page.addView(homeNotices);
+            LinearLayout.LayoutParams top = new LinearLayout.LayoutParams(-1, -2);
+            top.topMargin = dp(20);
+            page.addView(homeNotices, top);
         }
         page.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
         if (theme.on("clock")) page.addView(clock("HH:mm", "h:mm", 56, theme.fg));
@@ -325,6 +335,7 @@ public final class Main extends Activity {
 
     private View drawerPage(Drawer drawer) {
         LinearLayout page = column();
+        page.setPadding(0, dp(24), 0, 0); // keeps search and gear clear of the status bar
         EditText search = new EditText(this);
         drawer.search = search;
         search.setTypeface(theme.mono);
@@ -874,6 +885,17 @@ public final class Main extends Activity {
             d.search.clearFocus();
             d.list.setSelection(0);
         }
+    }
+
+    /** Ready to type as soon as an app list is on screen. */
+    private void openKeyboard(Drawer d) {
+        d.search.post(() -> {
+            // the swipe may already have gone back by now
+            if (pager.page() == 0) return;
+            d.search.requestFocus();
+            ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
+                    .showSoftInput(d.search, InputMethodManager.SHOW_IMPLICIT);
+        });
     }
 
     private void hideKeyboard() {
