@@ -50,6 +50,11 @@ final class SettingsMenu {
                 () -> open(choose("font", "Font", Theme.FONTS)));
         w.item("text style ..... " + Palette.title(t.prefs.getString("backing", Theme.BACKINGS[0])),
                 () -> open(choose("backing", "Text style", Theme.BACKINGS)));
+        boolean full = t.prefs.getBoolean("fullscreen", false);
+        w.item("fullscreen ..... " + (full ? "On" : "Off"), () -> {
+            t.prefs.edit().putBoolean("fullscreen", !full).apply();
+            apply("main");
+        });
         String marks = t.prefs.getString("marks", Marks.STYLES[0]);
         w.item("notif marks .... " + Palette.title(marks), () -> open(marks()));
         if (!MediaBar.allowed(activity)) {

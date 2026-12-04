@@ -62,6 +62,12 @@ final class Theme {
         return box;
     }
 
+    /** The shade over a whole app list page, without gaps; 0 when no box is chosen. */
+    int scrim() {
+        if (!backing.equals("fill") && !backing.equals("frame")) return 0;
+        return (bg & 0x00ffffff) | (backing.equals("fill") ? 0xc8000000 : 0x99000000);
+    }
+
     String name() {
         return prefs.getString("theme", Palette.NAMES[0]);
     }

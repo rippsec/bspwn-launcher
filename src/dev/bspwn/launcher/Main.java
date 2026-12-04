@@ -35,6 +35,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.AbsListView;
@@ -129,6 +130,8 @@ public final class Main extends Activity {
     private StatusRow status;
     private Pager pager;
     private LinearLayout pinned;
+    private Tray tray;
+    private boolean fullscreen;
     private TextView homeNotices;
     private TextView dots;
 
@@ -156,8 +159,26 @@ public final class Main extends Activity {
         renames = getSharedPreferences("names", MODE_PRIVATE);
         sort = Sort.valueOf(prefs.getString("sort", Sort.NAME_AZ.name()));
 
+        fullscreen = theme.prefs.getBoolean("fullscreen", false);
         paintWindow();
         LinearLayout root = column();
+        tray = null;
+        if (fullscreen) {
+            tray = new Tray(this, theme);
+            root.addView(tray, new LinearLayout.LayoutParams(-1, dp(32)));
+            // Android does not resize a fullscreen window for the keyboard: do it here
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
+                v.setPadding(0, 0, 0, insets.getSystemWindowInsetBottom());
+                int notch = insets.getStableInsetTop();
+                if (Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
+                    notch = Math.max(notch, insets.getDisplayCutout().getSafeInsetTop());
+                }
+                ViewGroup.LayoutParams size = tray.getLayoutParams();
+                size.height = Math.max(dp(32), notch);
+                tray.setLayoutParams(size);
+                return insets;
+            });
+        }
         pager = new Pager(this);
         pager.addView(homePage());
         personal = new Drawer(false);
@@ -198,6 +219,17 @@ public final class Main extends Activity {
         if (Palette.light(bars)) {
             flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
             if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        if (fullscreen) {
+            // our own status line replaces Android's; a swipe from the top still shows that
+            flags |= View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+            if (Build.VERSION.SDK_INT >= 28) {
+                WindowManager.LayoutParams p = w.getAttributes();
+                p.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                w.setAttributes(p);
+            }
         }
         w.getDecorView().setSystemUiVisibility(flags);
     }
@@ -258,9 +290,16 @@ public final class Main extends Activity {
         }
     }
 
+    /** Dialogs and the keyboard can bring the status bar back. */
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused && fullscreen) paintWindow();
+    }
+
     @Override protected void onStart() {
         super.onStart();
         if (status != null) status.start();
+        if (tray != null) tray.start();
         if (media != null) media.start();
         MediaAccess.watcher = () -> runOnUiThread(this::remark);
         if (Build.VERSION.SDK_INT >= 24 && MediaBar.allowed(this)) {
@@ -273,6 +312,7 @@ public final class Main extends Activity {
     @Override protected void onStop() {
         super.onStop();
         if (status != null) status.stop();
+        if (tray != null) tray.stop();
         if (media != null) media.stop();
         MediaAccess.watcher = null;
         pager.show(0, false);
@@ -346,12 +386,13 @@ public final class Main extends Activity {
     private View drawerPage(Drawer drawer) {
         LinearLayout page = column();
         page.setPadding(0, dp(24), 0, 0); // keeps search and gear clear of the status bar
+        page.setBackgroundColor(theme.scrim());
         EditText search = new EditText(this);
         drawer.search = search;
         search.setTypeface(theme.mono);
         search.setTextSize(20);
-        search.setTextColor(theme.accent);
-        search.setHintTextColor(theme.accent);
+        search.setTextColor(theme.fg);
+        search.setHintTextColor(theme.fg);
         search.setTypeface(theme.mono, Typeface.BOLD);
         theme.style(search);
         search.setHint((drawer.work ? "Work" : "All Apps") + "  \u2315");
@@ -373,7 +414,7 @@ public final class Main extends Activity {
             }
             return true;
         });
-        TextView sortButton = text("", 16, theme.accent);
+        TextView sortButton = text("", 16, theme.fg);
         drawer.sortButton = sortButton;
         sortButton.setGravity(Gravity.CENTER);
         sortButton.setMinWidth(dp(64));
@@ -385,14 +426,14 @@ public final class Main extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.addView(search, new LinearLayout.LayoutParams(0, -2, 1));
         header.addView(sortButton, new LinearLayout.LayoutParams(-2, -1));
-        TextView fold = text("", 22, theme.accent);
+        TextView fold = text("", 22, theme.fg);
         fold.setTypeface(theme.icons);
         fold.setGravity(Gravity.CENTER);
         fold.setBackground(theme.pressable());
         fold.setOnClickListener(v -> foldAll(!prefs.getBoolean("allFolded", false)));
         drawer.fold = fold;
         header.addView(fold, new LinearLayout.LayoutParams(dp(48), -1));
-        TextView gear = text(Format.glyph(0xF0493), 22, theme.accent);
+        TextView gear = text(Format.glyph(0xF0493), 22, theme.fg);
         gear.setTypeface(theme.icons);
         gear.setGravity(Gravity.CENTER);
         gear.setBackground(theme.pressable());
@@ -405,7 +446,6 @@ public final class Main extends Activity {
         View above = new View(this);
         above.setBackgroundColor(theme.line);
         page.addView(above, new LinearLayout.LayoutParams(-1, dp(1)));
-        header.setBackground(theme.panel());
         page.addView(header);
         View rule = new View(this);
         rule.setBackgroundColor(theme.line);
@@ -415,7 +455,7 @@ public final class Main extends Activity {
         TextView notices = row();
         notices.setOnClickListener(v -> toggle("notifications"));
         drawer.notices = notices;
-        notices.setBackground(boxed(theme.pressable()));
+        notices.setBackground(theme.pressable());
         page.addView(notices);
 
         List<Row> shown = drawer.shown;
@@ -445,7 +485,6 @@ public final class Main extends Activity {
         list.setDivider(null);
         list.setSelector(theme.pressable());
         list.setVerticalScrollBarEnabled(false);
-        list.setBackground(theme.panel());
         list.setOnItemClickListener((AdapterView<?> p, View v, int i, long id) -> {
             Row r = shown.get(i);
             if (r.app != null) launch(r.app);
@@ -667,6 +706,7 @@ public final class Main extends Activity {
     private void remark() {
         refilter();
         if (pins != null) drawPins();
+        if (tray != null) tray.unread(unread(null).size());
         if (homeNotices != null) drawHeading(homeNotices, unread(null).size(), null);
     }
 
@@ -962,6 +1002,8 @@ public final class Main extends Activity {
     }
 
     private void drawDots(int page) {
+        dots.setBackgroundColor(page == 0 ? 0 : theme.scrim());
+        if (tray != null) tray.setBackgroundColor(page == 0 ? 0 : theme.scrim());
         StringBuilder s = new StringBuilder();
         for (int i = 0; i < pager.getChildCount(); i++) {
             if (i > 0) s.append("  ");

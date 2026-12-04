@@ -23,6 +23,8 @@ Plain Java, no libraries, no background work of its own. Android 5.0 or newer.
   the app withdraws it, or you choose "mark all as read" (before Android 8, any removal clears it). Only the
   sending app, a number identifying each notification, two flags and whether it is a media player are read,
   never the text. That list stays on the phone.
+- **Fullscreen** (off by default): hides Android's status bar on the launcher and shows its own line with the time,
+  silent or vibrate mode, unread apps, network and battery. Swipe from the top edge for the system bar.
 - **Letter headings:** when sorted by name, tap a letter to close or open its group. The button beside the sort
   closes or opens everything at once.
 - **Shared names:** apps with the same name get their maker added, taken from the package name.
@@ -38,6 +40,7 @@ Plain Java, no libraries, no background work of its own. Android 5.0 or newer.
 | Notification access | media controls and notification marks; never reads notification text | optional |
 | Approximate location | local weather, rounded to about 10 km before it is sent | optional |
 | Internet | the weather lookup, nothing else | |
+| Network state | the Wi-Fi or mobile icon in fullscreen mode | |
 | Request uninstall | the uninstall menu entry; Android always asks to confirm | |
 
 ## Build
