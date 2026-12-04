@@ -1,0 +1,3 @@
+<resources>
+    <string name="lock_why">Lets a double tap on empty launcher space turn the screen off. It does nothing else: it receives no events and cannot read the screen.</string>
+</resources>

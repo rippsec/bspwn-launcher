@@ -33,7 +33,9 @@ import android.text.InputType;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.Log;
+import android.view.GestureDetector;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -363,6 +365,7 @@ public final class Main extends Activity {
             new SettingsMenu(this).show("home");
             return true;
         });
+        doubleTapLocks(page);
         homeNotices = null;
         if (theme.on("notifications")) {
             homeNotices = text("", 15, theme.dim);
@@ -419,11 +422,48 @@ public final class Main extends Activity {
         return page;
     }
 
+    /** Two taps on empty space of this page turn the screen off. */
+    private void doubleTapLocks(View page) {
+        if (Build.VERSION.SDK_INT < 28 || !theme.prefs.getBoolean("doubleTap", true)) return;
+        GestureDetector taps = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onDoubleTap(MotionEvent e) {
+                if (!LockService.lock()) askToEnableLock();
+                return true;
+            }
+        });
+        page.setClickable(true); // so that the whole gesture arrives here
+        // false: the page still handles its long press
+        page.setOnTouchListener((v, e) -> {
+            taps.onTouchEvent(e);
+            return false;
+        });
+    }
+
+    private void askToEnableLock() {
+        Tui w = new Tui(this, theme, "Double tap to lock");
+        w.note("Android needs the launcher's lock service switched on under Accessibility. "
+                + "It can only lock the screen.");
+        w.item("open accessibility settings >", () -> {
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            } catch (ActivityNotFoundException e) {
+                Toast.makeText(this, "Cannot open it: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        });
+        w.item("turn double tap off", () -> {
+            theme.prefs.edit().putBoolean("doubleTap", false).apply();
+            recreate();
+        });
+        w.item("[ close ]", () -> {});
+        track(w.show());
+    }
+
     /** Left of home: type, press search, and the browser opens. */
     private View webPage() {
         LinearLayout page = column();
         page.setPadding(0, dp(24), 0, 0);
         page.setBackgroundColor(theme.scrim());
+        doubleTapLocks(page);
         web = new EditText(this);
         web.setTypeface(theme.mono, Typeface.BOLD);
         theme.style(web);

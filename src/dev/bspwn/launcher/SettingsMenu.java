@@ -61,6 +61,11 @@ final class SettingsMenu {
                 t.prefs.edit().putBoolean("fullscreen", !full).apply();
                 apply("main");
             });
+            boolean tap = t.prefs.getBoolean("doubleTap", true);
+            w.item("double tap lock  " + (tap ? "On" : "Off"), () -> {
+                t.prefs.edit().putBoolean("doubleTap", !tap).apply();
+                apply("main");
+            });
             if (t.on("weather")) w.item("weather place .. >", activity::askPlace);
         }
         if (section(w, open, "apps")) {
