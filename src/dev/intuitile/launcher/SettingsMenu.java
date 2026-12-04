@@ -73,6 +73,13 @@ final class SettingsMenu {
                 t.prefs.edit().putBoolean("doubleTap", !tap).apply();
                 apply("main");
             });
+            if (!full) {
+                boolean line = t.prefs.getBoolean("statusLine", false);
+                w.item("status line .... " + (line ? "Below" : "Off"), () -> {
+                    t.prefs.edit().putBoolean("statusLine", !line).apply();
+                    apply("main");
+                });
+            }
             if (t.on("weather")) w.item("weather place .. >", activity::askPlace);
         }
         if (section(w, open, "apps")) {

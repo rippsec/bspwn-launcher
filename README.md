@@ -49,6 +49,8 @@ Plain Java, no libraries, no background work of its own. Android 5.0 or newer.
   the app withdraws it, or you choose "mark all as read" (before Android 8, any removal clears it). Only the
   sending app, a number identifying each notification, two flags and whether it is a media player are read,
   never the text. That list stays on the phone.
+- **Status line below Android's** (off by default, when fullscreen is off): the launcher's own line without
+  hiding the system bar.
 - **Fullscreen** (off by default): hides Android's status bar on the launcher and shows its own line with the time,
   silent or vibrate mode, unread apps, network and battery. Swipe from the top edge for the system bar.
 - **Letter headings:** when sorted by name, tap a letter to close or open its group. The button beside the sort

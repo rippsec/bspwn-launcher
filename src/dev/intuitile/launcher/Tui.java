@@ -9,6 +9,7 @@ import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.StateListDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
@@ -37,6 +38,9 @@ final class Tui {
     private final ScrollView scroll;
     private int visible;
     private boolean bottom;
+    /** Stays below the rows, however far they scroll. */
+    private final LinearLayout footer;
+    private boolean hasBack;
 
     Tui(Context c, Theme theme, String title) {
         context = c;
@@ -70,13 +74,38 @@ final class Tui {
             }
         };
         scroll.addView(rows);
-        frame.addView(scroll);
+        // the rows give up height first, so the back button is always on screen
+        frame.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        ((LinearLayout.LayoutParams) scroll.getLayoutParams()).height = -2;
+        footer = new LinearLayout(c);
+        footer.setOrientation(LinearLayout.VERTICAL);
+        footer.setPadding(0, theme.dp(8), 0, 0);
+        frame.addView(footer, new LinearLayout.LayoutParams(-1, -2));
         dialog.setContentView(frame);
     }
 
     /** A row that runs a command and closes the window. */
     Tui item(String text, Runnable command) {
+        if (text.equals("< back") || text.equals("[ back ]")) return back(command);
         return exact(Palette.title(text), command);
+    }
+
+    /** The one way out of every window: highlighted like the title, fixed at the bottom. */
+    private Tui back(Runnable command) {
+        TextView button = label("< Back", theme.bg);
+        button.setGravity(Gravity.CENTER);
+        StateListDrawable look = new StateListDrawable();
+        look.addState(new int[] {android.R.attr.state_pressed}, new ColorDrawable(theme.dim));
+        look.addState(new int[0], new ColorDrawable(theme.fg));
+        button.setBackground(look);
+        button.setOnClickListener(v -> {
+            dialog.dismiss();
+            command.run();
+        });
+        footer.removeAllViews();
+        footer.addView(button, new LinearLayout.LayoutParams(-1, -2));
+        hasBack = true;
+        return this;
     }
 
     /** An item whose text is the user's own: shown as typed. */
@@ -189,6 +218,7 @@ final class Tui {
     }
 
     Dialog show() {
+        if (!hasBack) back(() -> {}); // nothing before it: back closes
         dialog.show();
         Window w = dialog.getWindow();
         w.setBackgroundDrawable(new ColorDrawable(0));

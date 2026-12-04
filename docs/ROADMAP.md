@@ -20,13 +20,13 @@ status line in fullscreen mode, backup and restore.
 | Item | Approach | Challenge | Effort |
 |---|---|---|---|
 | Split `Main.java` | `Drawers`, `Spaces`, `AppMenu`, `Notifications` classes; no behaviour change | Check every screen afterwards | M |
-| Menu fixes | One back stack in `Tui`, so *back* and the system Back key always return one level | List of broken menus needed | M |
+| Menu navigation | Done: a fixed, highlighted *back* on every window. Next: the system Back key also returns one level | | S |
 | Settings organisation | Full screen list instead of a small window, fixed sections, a search box over all entries (one table: name, section, action) | Settings rebuild the screen on change | M |
 | Hold a widget: its settings too | Add a per-widget section to the hold panel: media (button style, parts), clock (format, seconds), status (order, weather place), sketch | Keep the panel short | S |
 | Bottom transparency | Reproduce from a screenshot, then fix in the insets and shade code | Needs the exact screen | S |
-| Status line position | Option: under Android's status bar instead of replacing it | Notch height differs per phone | S |
+| Status line position | Done: can sit under Android's status bar (with fullscreen off) | | |
 | Animations off by default | Pager snaps instantly; dialog window animations removed; setting to turn on | Swiping must still follow the finger | S |
-| Focus mode | A toggle (hold menu, optionally double tap) that shows only clock and status line; swiping disabled | An obvious way out | S |
+| Focus mode | For privacy: a toggle that hides app lists, pinned apps and notification marks, showing only clock and status line | An obvious way out; whether leaving it needs the screen lock | S |
 | Scrollable pinned box | Remove the limit of 6; fixed height with its own scrolling, height set from the hold panel | Scroll inside a scrolling page | S |
 | Clock: seconds, next alarm | `TextClock` format `HH:mm:ss`; `AlarmManager.getNextAlarmClock()` (no permission) | Seconds redraw every second, so off by default | S |
 | World clock | `TextClock.setTimeZone`, pick zones from a searchable list | | S |
@@ -48,7 +48,7 @@ status line in fullscreen mode, backup and restore.
 |---|---|---|---|
 | Same widget in several spaces | Layout names get an instance suffix; widgets become objects with their own start and stop | Largest refactor: today each widget is a single field | L |
 | Categories in the app list | `ApplicationInfo.category`, plus a manual choice per app | Many apps declare no category | M |
-| Sort by screen time | `UsageStatsManager`, needs *usage access* granted by the user | Sensitive permission: optional, never exported | M |
+| Sort by screen time | `UsageStatsManager`, needs *usage access*, which the owner is willing to grant | Sensitive permission: optional, never exported | M |
 | History widget | Recent and most used from the same data; score = sum of `exp(-age / half life)` over launches | Without usage access, only launches from here are known | M |
 | Gallery widget | A few recent pictures, tap to open | Needs photo access, or the user picks a folder | M |
 | File widget | Browse one folder chosen with `ACTION_OPEN_DOCUMENT_TREE` | Avoid the all-files permission | M |

@@ -185,7 +185,8 @@ public final class Main extends Activity {
         paintWindow();
         LinearLayout root = column();
         tray = null;
-        if (fullscreen) {
+        // in fullscreen it replaces Android's status bar; otherwise it can sit below it
+        if (fullscreen || theme.prefs.getBoolean("statusLine", false)) {
             tray = new Tray(this, theme);
             root.addView(tray, new LinearLayout.LayoutParams(-1, dp(32)));
         }
@@ -211,7 +212,8 @@ public final class Main extends Activity {
         dots = text("", 14, theme.dim);
         dots.setGravity(Gravity.CENTER);
         dots.setPadding(0, dp(8), 0, dp(12));
-        dots.setVisibility(theme.on("dots") ? View.VISIBLE : View.INVISIBLE);
+        // GONE, not INVISIBLE: an unseen row would leave an unshaded strip of wallpaper
+        dots.setVisibility(theme.on("dots") ? View.VISIBLE : View.GONE);
         root.addView(dots);
         below = new View(this);
         root.addView(below, new LinearLayout.LayoutParams(-1, 0));
@@ -220,8 +222,8 @@ public final class Main extends Activity {
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             resize(below, insets.getSystemWindowInsetBottom());
             // without our own status line, keep clear of Android's
-            v.setPadding(0, tray == null ? insets.getSystemWindowInsetTop() : 0, 0, 0);
-            if (tray != null) {
+            v.setPadding(0, fullscreen ? 0 : insets.getSystemWindowInsetTop(), 0, 0);
+            if (tray != null && fullscreen) {
                 int notch = insets.getStableInsetTop();
                 if (Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
                     notch = Math.max(notch, insets.getDisplayCutout().getSafeInsetTop());
