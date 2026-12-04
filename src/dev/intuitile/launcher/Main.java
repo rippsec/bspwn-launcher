@@ -27,6 +27,7 @@ import android.service.notification.NotificationListenerService;
 import android.text.SpannableString;
 import android.text.style.ForegroundColorSpan;
 import android.os.SystemClock;
+import android.provider.AlarmClock;
 import android.provider.MediaStore;
 import android.text.Editable;
 import android.text.InputType;
@@ -518,6 +519,13 @@ public final class Main extends Activity {
                 if (theme.on("date")) time.addView(clock("EEE, MMM d", "EEE, MMM d", 16, theme.dim));
                 time.setBackground(theme.widgetBox());
                 time.setPadding(0, dp(4), 0, dp(8));
+                time.setContentDescription("Open the clock app");
+                time.setOnClickListener(v -> openClock());
+                // holding it still opens the home menu, as around it
+                time.setOnLongClickListener(v -> {
+                    new SettingsMenu(this).show("home");
+                    return true;
+                });
                 return time;
             case "status":
                 status = new StatusRow(this, theme);
@@ -666,6 +674,16 @@ public final class Main extends Activity {
 
     Widgets widgets() {
         return widgets;
+    }
+
+    /** Android's request for the alarm list is answered by the default clock app. */
+    private void openClock() {
+        try {
+            startActivity(new Intent(AlarmClock.ACTION_SHOW_ALARMS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (ActivityNotFoundException | SecurityException e) {
+            Toast.makeText(this, "No clock app found: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
     }
 
     /** A one line widget that does something when tapped. */

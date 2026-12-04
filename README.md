@@ -9,6 +9,7 @@ Plain Java, no libraries, no background work of its own. Android 5.0 or newer.
 - **Spaces:** the screens you swipe between. Add blank ones, rename, reorder or delete them and pick which is
   home (hold an empty spot). Widgets (notifications, sliders, clock, status row, media, pinned apps, and
   buttons that open the app or work list) can be placed in any blank space. Search, apps and work are spaces too.
+- Tapping the clock opens the default clock app.
 - **Android widgets** of installed apps can be placed in blank spaces (*Widgets here*, *Android widget*).
 - **Sketch pad** widget (draw right in the space, with its own eraser button, resize with - and +, or go full screen. The sketch in a space starts locked, so swipes do not draw (tap the padlock), and a
   notebook keeps named sketches on the phone): pen, lines, boxes, arrows, eraser, undo; saved as you draw, exportable as PNG.
