@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
-import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
@@ -30,7 +29,6 @@ import android.os.SystemClock;
 import android.provider.AlarmClock;
 import android.provider.MediaStore;
 import android.text.Editable;
-import android.text.InputType;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.Log;
@@ -60,7 +58,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 
 public final class Main extends Activity {
     private final class App implements Sort.Item {
@@ -144,12 +141,12 @@ public final class Main extends Activity {
     /** Whether the settings window in use was reached from the home screen menu. */
     boolean viaHomeMenu;
     private Widgets widgets;
-    private SketchView preview;
+    SketchView preview;
     /** Set while one of our own screens (or a widget's setup) covers the launcher. */
-    private boolean stay;
+    boolean stay;
     /** The page of the space chosen as home. */
     private View homeView;
-    private EditText web;
+    EditText web;
     private Tray tray;
     /** Fills the space behind the navigation buttons (and the keyboard). */
     private View below;
@@ -279,7 +276,7 @@ public final class Main extends Activity {
         View firstBlank = null;
         for (Layout.Space s : layout.spaces) {
             if (s.kind.equals(Layout.WORK)) continue; // added once work apps are known
-            View page = s.kind.equals(Layout.SEARCH) ? webPage()
+            View page = s.kind.equals(Layout.SEARCH) ? new WebPage(this, theme).build()
                     : s.kind.equals(Layout.APPS) ? drawerPage(personal) : widgetPage(s);
             page.setTag(s);
             pager.addView(page);
@@ -568,7 +565,7 @@ public final class Main extends Activity {
             view.requestLayout();
         } else if (name.equals("sketch")) {
             int most = getResources().getDisplayMetrics().heightPixels - dp(200);
-            int height = Math.max(dp(120), Math.min(most, sketchHeight() + dp(50 * direction)));
+            int height = Math.max(dp(120), Math.min(most, SketchWidget.height(this, theme) + dp(50 * direction)));
             theme.prefs.edit().putInt("sketchHeight", height).apply();
             preview.getLayoutParams().height = height;
             preview.requestLayout();
@@ -641,7 +638,7 @@ public final class Main extends Activity {
         }
         switch (name) {
             case "sketch":
-                return sketchWidget();
+                return new SketchWidget(this, theme).build();
             case "notices":
                 homeNotices = button("");
                 homeNotices.setOnClickListener(v -> showNotices());
@@ -692,112 +689,6 @@ public final class Main extends Activity {
         box.setBackground(theme.widgetBox());
         box.addView(view, new FrameLayout.LayoutParams(-1, widgets.height(id)));
         return box;
-    }
-
-    /** A look at the sketch; tap to draw. */
-    private View sketchWidget() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        Drawable frame = theme.widgetBox();
-        box.setBackground(frame != null ? frame : theme.panel());
-        SketchView pad = new SketchView(this, theme);
-        preview = pad;
-        pad.tool = Drawing.PEN;
-        pad.changed = () -> SketchActivity.store(this, pad.drawing);
-        pad.setContentDescription("Sketch");
-
-        LinearLayout tools = new LinearLayout(this);
-        // the shape button cycles through what draws; the eraser has its own
-        String[] shape = {Drawing.PEN};
-        TextView tool = tool(tools, SketchView.icon(Drawing.PEN), "Drawing tool: pen");
-        TextView eraser = tool(tools, SketchView.icon(Drawing.ERASE), "Eraser");
-        Runnable picked = () -> {
-            boolean erasing = pad.tool.equals(Drawing.ERASE);
-            tool.setText(SketchView.icon(shape[0]));
-            tool.setContentDescription("Drawing tool: " + shape[0]);
-            theme.mark(tool, !erasing);
-            theme.mark(eraser, erasing);
-        };
-        tool.setOnClickListener(v -> {
-            // coming from the eraser only returns to the shape; otherwise the next one
-            if (!pad.tool.equals(Drawing.ERASE)) {
-                int at = java.util.Arrays.asList(Drawing.TOOLS).indexOf(shape[0]);
-                shape[0] = Drawing.TOOLS[(at + 1) % (Drawing.TOOLS.length - 1)];
-            }
-            pad.tool = shape[0];
-            picked.run();
-        });
-        eraser.setOnClickListener(v -> {
-            pad.tool = Drawing.ERASE;
-            picked.run();
-        });
-        picked.run();
-        tool(tools, Format.glyph(984396), "Undo").setOnClickListener(v -> {
-            pad.drawing.undo();
-            pad.invalidate();
-            pad.changed.run();
-        });
-        TextView redo = tool(tools, Format.glyph(984142), "Redo");
-        redo.setOnClickListener(v -> {
-            pad.drawing.redo();
-            pad.invalidate();
-            pad.changed.run();
-        });
-        View[] editing = {tool, eraser, tools.getChildAt(2), redo};
-        LinearLayout.LayoutParams canvas = new LinearLayout.LayoutParams(-1, sketchHeight());
-        LinearLayout book = new LinearLayout(this);
-        TextView lock = tool(book, "", "Lock");
-        Runnable locking = () -> {
-            pad.locked = theme.prefs.getBoolean("sketchLocked", true);
-            lock.setText(Format.glyph(pad.locked ? 983870 : 987078));
-            lock.setContentDescription(pad.locked ? "Unlock drawing" : "Lock drawing");
-            theme.mark(lock, pad.locked);
-            // locked means read only: no drawing, erasing, undo or redo
-            for (View button : editing) {
-                button.setEnabled(!pad.locked);
-                button.setAlpha(pad.locked ? 0.3f : 1f);
-            }
-        };
-        lock.setOnClickListener(v -> {
-            theme.prefs.edit().putBoolean("sketchLocked", !pad.locked).apply();
-            locking.run();
-        });
-        locking.run();
-        Notebook notebook = new Notebook(this, theme, new Notebook.Page() {
-            @Override public Drawing get() { return pad.drawing; }
-            @Override public void set(Drawing drawing) {
-                pad.drawing = drawing;
-                pad.invalidate();
-                pad.changed.run();
-            }
-        });
-        tool(book, Format.glyph(983443), "Save to notebook").setOnClickListener(v -> notebook.save());
-        tool(book, Format.glyph(985134), "Open notebook").setOnClickListener(v -> notebook.open());
-        tool(book, Format.glyph(983699), "Full screen").setOnClickListener(v -> {
-            stay = true;
-            startActivity(new Intent(this, SketchActivity.class));
-        });
-        box.addView(tools);
-        box.addView(book);
-        View rule = new View(this);
-        rule.setBackgroundColor(theme.line);
-        box.addView(rule, new LinearLayout.LayoutParams(-1, dp(1)));
-        box.addView(pad, canvas);
-        return box;
-    }
-
-    private int sketchHeight() {
-        return theme.prefs.getInt("sketchHeight", dp(220));
-    }
-
-    private TextView tool(LinearLayout bar, String label, String description) {
-        TextView v = text(label, 20, theme.fg);
-        v.setTypeface(theme.icons);
-        v.setGravity(Gravity.CENTER);
-        v.setBackground(theme.pressable());
-        v.setContentDescription(description);
-        bar.addView(v, new LinearLayout.LayoutParams(0, dp(40), 1));
-        return v;
     }
 
     /** Call before opening a screen that should return to the same space. */
@@ -902,7 +793,7 @@ public final class Main extends Activity {
     }
 
     /** Two taps on empty space of this page turn the screen off. */
-    private void doubleTapLocks(View page) {
+    void doubleTapLocks(View page) {
         if (Build.VERSION.SDK_INT < 28 || !theme.prefs.getBoolean("doubleTap", true)) return;
         GestureDetector taps = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDoubleTap(MotionEvent e) {
@@ -935,83 +826,6 @@ public final class Main extends Activity {
         });
         w.item("[ back ]", () -> {});
         track(w.show());
-    }
-
-    /** Left of home: type, press search, and the browser opens. */
-    private View webPage() {
-        LinearLayout page = column();
-        page.setPadding(0, dp(24), 0, 0);
-        page.setBackgroundColor(theme.scrim());
-        doubleTapLocks(page);
-        web = new EditText(this);
-        web.setTypeface(theme.mono, Typeface.BOLD);
-        theme.style(web);
-        web.setTextSize(20);
-        web.setTextColor(theme.fg);
-        web.setHintTextColor(theme.fg);
-        web.setBackground(null);
-        web.setSingleLine(true);
-        web.setPadding(dp(24), dp(18), dp(24), dp(14));
-        web.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT);
-        web.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
-        web.setOnEditorActionListener((v, action, event) -> {
-            searchWeb(web.getText().toString());
-            return true;
-        });
-        for (View v : new View[] {new View(this), web, new View(this)}) {
-            if (v == web) {
-                page.addView(v);
-            } else {
-                v.setBackgroundColor(theme.line);
-                page.addView(v, new LinearLayout.LayoutParams(-1, dp(1)));
-            }
-        }
-        // tap to switch between engines and assistants without leaving the page
-        TextView note = row();
-        note.setSingleLine(false);
-        note.setBackground(theme.pressable());
-        note.setOnClickListener(v -> chooseTarget(note));
-        page.addView(note);
-        drawTarget(note);
-        return page;
-    }
-
-    private String target() {
-        return theme.prefs.getString("engine", Web.ENGINES[0]);
-    }
-
-    private void drawTarget(TextView note) {
-        Map<String, String> all = Targets.all(this);
-        String name = all.get(target());
-        if (name == null) name = "an app that was removed";
-        web.setHint(theme.searchHint(Targets.isEngine(target()) ? "Search the web" : "Ask"));
-        note.setTextSize(14);
-        note.setTextColor(theme.dim);
-        note.setText("with " + name + "  \u25be");
-    }
-
-    private void chooseTarget(TextView note) {
-        hideKeyboard();
-        Tui menu = new Tui(this, theme, "Search with").limit(8);
-        for (Map.Entry<String, String> t : Targets.all(this).entrySet()) {
-            menu.exact((t.getKey().equals(target()) ? "(*) " : "( ) ") + t.getValue(), () -> {
-                theme.prefs.edit().putString("engine", t.getKey()).apply();
-                drawTarget(note);
-                openKeyboard(web);
-            });
-        }
-        track(menu.show());
-    }
-
-    /** To the browser (like xdg-open), or to the chosen app as shared text. */
-    private void searchWeb(String typed) {
-        if (typed.trim().isEmpty()) return;
-        hideKeyboard();
-        try {
-            startActivity(Targets.send(target(), typed.trim()));
-        } catch (ActivityNotFoundException | SecurityException e) {
-            Toast.makeText(this, "Cannot send it: " + e.getMessage(), Toast.LENGTH_LONG).show();
-        }
     }
 
     private View drawerPage(Drawer drawer) {
@@ -1662,7 +1476,7 @@ public final class Main extends Activity {
     }
 
     /** Ready to type as soon as a page with a text field is on screen. */
-    private void openKeyboard(EditText field) {
+    void openKeyboard(EditText field) {
         field.post(() -> {
             // the swipe may already have gone back by now
             if (pager.page() == home() && space(home()).kind.equals(Layout.BLANK)) return;
@@ -1672,7 +1486,7 @@ public final class Main extends Activity {
         });
     }
 
-    private void hideKeyboard() {
+    void hideKeyboard() {
         ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
                 .hideSoftInputFromWindow(pager.getWindowToken(), 0);
     }
@@ -1690,7 +1504,7 @@ public final class Main extends Activity {
         dots.setText(s);
     }
 
-    private LinearLayout column() {
+    LinearLayout column() {
         LinearLayout v = new LinearLayout(this);
         v.setOrientation(LinearLayout.VERTICAL);
         // keeps the search field from grabbing focus (and the keyboard) on start
@@ -1700,7 +1514,7 @@ public final class Main extends Activity {
         return v;
     }
 
-    private TextView text(String s, int sp, int color) {
+    TextView text(String s, int sp, int color) {
         TextView v = new TextView(this);
         v.setText(s);
         v.setTextSize(sp);
@@ -1710,7 +1524,7 @@ public final class Main extends Activity {
         return v;
     }
 
-    private TextView row() {
+    TextView row() {
         TextView v = text("", 18, theme.fg);
         v.setSingleLine(true);
         v.setEllipsize(TextUtils.TruncateAt.END);
@@ -1732,7 +1546,7 @@ public final class Main extends Activity {
         return v;
     }
 
-    private int dp(int v) {
+    int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 }

@@ -5,6 +5,11 @@ import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -39,6 +44,7 @@ final class SettingsMenu {
         Theme t = activity.theme;
         Tui w = new Tui(activity, t, "Settings").limit(7);
         String open = t.prefs.getString("section", "");
+        w.item("search settings >", () -> open(search()));
 
         if (section(w, open, "look")) {
             w.item("theme .......... " + shown(t.name()), () -> open(themes()));
@@ -151,6 +157,114 @@ final class SettingsMenu {
         });
         w.item("< back", () -> open(main()));
         open(w.show());
+    }
+
+    /** A setting that can be found by name: where it lives and what choosing it does. */
+    private static final class Entry {
+        final String name, words;
+        final Runnable go;
+        Entry(String name, String words, Runnable go) {
+            this.name = name;
+            this.words = name + " " + words;
+            this.go = go;
+        }
+    }
+
+    private List<Entry> entries() {
+        List<Entry> e = new ArrayList<>();
+        e.add(new Entry("theme", "look colour scheme dark light", () -> open(themes())));
+        e.add(new Entry("colours", "look wheel hex custom save", () -> open(colours())));
+        e.add(new Entry("wallpaper", "look picture background shade solid pywal", () -> open(wallpaper())));
+        e.add(new Entry("font", "look text typeface", () -> open(choose("font", "Font", Theme.FONTS))));
+        e.add(new Entry("text style", "look box fill frame shadow glow readability",
+                () -> open(choose("backing", "Text style", Theme.BACKINGS))));
+        e.add(new Entry("lines & frames", "look border divider widgets pinned", () -> open(lines())));
+        e.add(new Entry("spaces", "home screen workspace page add remove order rename", () -> open(spaces())));
+        e.add(new Entry("show / hide", "home screen clock date battery weather lamp page dots", () -> open(widgets())));
+        e.add(new Entry("indicator order", "home screen battery weather lamp arrange", () -> open(arrange())));
+        e.add(new Entry("audio icons", "home screen media music buttons", () -> section("home screen")));
+        e.add(new Entry("fullscreen", "home screen status bar line tray", () -> section("home screen")));
+        e.add(new Entry("status line", "home screen bar tray below fullscreen", () -> section("home screen")));
+        e.add(new Entry("double tap lock", "home screen turn off", () -> section("home screen")));
+        if (activity.theme.on("weather")) {
+            e.add(new Entry("weather place", "city location", activity::askPlace));
+        }
+        e.add(new Entry("auto keyboard", "apps drawer search typing", () -> section("apps")));
+        e.add(new Entry("app icons", "apps original mono symbols", () -> open(appIcons())));
+        e.add(new Entry("notification marks", "apps badge counter asterisk", () -> open(marks())));
+        e.add(new Entry("search with", "web engine google duckduckgo assistant ai", () -> open(webSearch())));
+        e.add(new Entry("export settings", "backup save file", () -> file(Intent.ACTION_CREATE_DOCUMENT, EXPORT)));
+        e.add(new Entry("import settings", "backup restore file", () -> file(Intent.ACTION_OPEN_DOCUMENT, IMPORT)));
+        return e;
+    }
+
+    /** Shows the main window with one section open, for settings that are switched there. */
+    private void section(String name) {
+        activity.theme.prefs.edit().putString("section", name).apply();
+        open(main());
+    }
+
+    private Dialog search() {
+        Tui w = new Tui(activity, activity.theme, "Search settings").limit(7);
+        List<Entry> all = entries();
+        List<String> words = new ArrayList<>();
+        for (Entry e : all) words.add(e.words);
+        EditText field = new EditText(activity);
+        field.setTypeface(activity.theme.mono);
+        field.setTextSize(16);
+        field.setTextColor(activity.theme.fg);
+        field.setHintTextColor(activity.theme.dim);
+        field.setHint(activity.theme.searchHint("what to change"));
+        field.setSingleLine(true);
+        field.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        LinearLayout found = new LinearLayout(activity);
+        found.setOrientation(LinearLayout.VERTICAL);
+        Dialog[] shown = new Dialog[1];
+        Runnable list = () -> {
+            found.removeAllViews();
+            for (int i : Find.matches(words, field.getText().toString())) {
+                Entry e = all.get(i);
+                TextView row = new TextView(activity);
+                row.setText(Palette.title(e.name));
+                row.setTypeface(activity.theme.mono);
+                row.setTextSize(16);
+                row.setTextColor(activity.theme.fg);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(activity.theme.dp(12), 0, activity.theme.dp(12), 0);
+                row.setBackground(activity.theme.pressable());
+                row.setOnClickListener(v -> {
+                    shown[0].dismiss();
+                    e.go.run();
+                });
+                found.addView(row, new LinearLayout.LayoutParams(-1, activity.theme.dp(46)));
+            }
+            if (found.getChildCount() == 0) {
+                TextView none = new TextView(activity);
+                none.setText("  nothing found");
+                none.setTypeface(activity.theme.mono);
+                none.setTextColor(activity.theme.dim);
+                found.addView(none);
+            }
+        };
+        field.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) { list.run(); }
+        });
+        field.setOnEditorActionListener((v, action, event) -> {
+            List<Integer> first = Find.matches(words, field.getText().toString());
+            if (!first.isEmpty()) {
+                shown[0].dismiss();
+                all.get(first.get(0)).go.run();
+            }
+            return true;
+        });
+        list.run();
+        w.view(field);
+        w.view(found);
+        w.item("< back", () -> open(main()));
+        shown[0] = w.show();
+        return shown[0];
     }
 
     /** Adds a section heading and says whether its rows should follow. */

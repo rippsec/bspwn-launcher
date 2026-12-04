@@ -19,9 +19,9 @@ status line in fullscreen mode, backup and restore.
 
 | Item | Approach | Challenge | Effort |
 |---|---|---|---|
-| Split `Main.java` | `Drawers`, `Spaces`, `AppMenu`, `Notifications` classes; no behaviour change | Check every screen afterwards | M |
+| Split `Main.java` | Done: sketch widget and web page. Next: app lists, widget panel, notifications | Check every screen afterwards | M |
 | Menu navigation | Done: a fixed, highlighted *back* on every window. Next: the system Back key also returns one level | | S |
-| Settings organisation | Full screen list instead of a small window, fixed sections, a search box over all entries (one table: name, section, action) | Settings rebuild the screen on change | M |
+| Settings organisation | Done: search over all entries. Next: a full screen list instead of a small window | Settings rebuild the screen on change | M |
 | Hold a widget: its settings too | Add a per-widget section to the hold panel: media (button style, parts), clock (format, seconds), status (order, weather place), sketch | Keep the panel short | S |
 | Bottom transparency | Reproduce from a screenshot, then fix in the insets and shade code | Needs the exact screen | S |
 | Status line position | Done: can sit under Android's status bar (with fullscreen off) | | |
