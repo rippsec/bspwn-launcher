@@ -1,4 +1,4 @@
-package dev.bspwn.launcher;
+package dev.intuitile.launcher;
 
 public class WebTest {
     static void check(String typed, String want) {

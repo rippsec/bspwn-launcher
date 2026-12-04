@@ -10,7 +10,7 @@ repository and build your version, so that you can read everything that will run
 
 ## A built-in widget in three steps
 
-1. Add its name to `Layout.WIDGETS` (`src/dev/bspwn/launcher/Layout.java`).
+1. Add its name to `Layout.WIDGETS` (`src/dev/intuitile/launcher/Layout.java`).
 2. Add a `case` for that name in `Main.widget()` that returns its `View`. Use the `button()` and
    `text()` helpers and `theme.widgetBox()` so that it follows the user's theme and font.
 3. Run `./build.sh install`, hold an empty spot and tick it under *Widgets here*.

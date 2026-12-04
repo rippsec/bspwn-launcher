@@ -1,4 +1,4 @@
-package dev.bspwn.launcher;
+package dev.intuitile.launcher;
 
 public class FormatTest {
     static void check(Object got, Object want) {

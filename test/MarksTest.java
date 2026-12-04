@@ -1,4 +1,4 @@
-package dev.bspwn.launcher;
+package dev.intuitile.launcher;
 
 import java.util.Arrays;
 import java.util.Map;

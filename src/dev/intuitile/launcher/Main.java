@@ -1,0 +1,1483 @@
+package dev.intuitile.launcher;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.LayerDrawable;
+import android.os.Build;
+import android.content.pm.LauncherActivityInfo;
+import android.content.pm.LauncherApps;
+import android.os.Bundle;
+import android.os.Process;
+import android.os.UserHandle;
+import android.os.UserManager;
+import android.service.notification.NotificationListenerService;
+import android.text.SpannableString;
+import android.text.style.ForegroundColorSpan;
+import android.os.SystemClock;
+import android.provider.MediaStore;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.util.Log;
+import android.view.GestureDetector;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.AbsListView;
+import android.widget.AdapterView;
+import android.widget.BaseAdapter;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.ScrollView;
+import android.widget.TextClock;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+public final class Main extends Activity {
+    private final class App implements Sort.Item {
+        /** "component", or "component#serial" for apps of another profile. */
+        /** What is shown: the app's own name, tagged if shared, or the user's. */
+        String label;
+        final String original, id;
+        final long installed;
+        final ComponentName component;
+        final UserHandle user;
+        final long serial;
+        final boolean work;
+        App(String label, ComponentName component, UserHandle user, long installed) {
+            this.label = original = label;
+            this.component = component;
+            this.user = user;
+            this.installed = installed;
+            serial = users.getSerialNumberForUser(user);
+            work = !user.equals(Process.myUserHandle());
+            id = component.flattenToString() + (work ? "#" + serial : "");
+        }
+        String sender() {
+            return component.getPackageName() + "#" + serial;
+        }
+        int unread() {
+            Integer n = MediaAccess.counts.get(sender());
+            return n == null ? 0 : n;
+        }
+        int marked() {
+            return marks.equals("off") ? 0 : unread();
+        }
+        @Override public String label() { return label; }
+        @Override public long installed() { return installed; }
+        @Override public int launches() { return counts.getInt(id, 0); }
+    }
+
+    /** A line of an app list: an app, a note, or a heading that opens and closes. */
+    private static final class Row {
+        final App app;
+        final String text, section;
+        Row(App app, String text, String section) {
+            this.app = app;
+            this.text = text;
+            this.section = section;
+        }
+    }
+
+    /** One page listing the apps of the personal or of the work profile. */
+    private final class Drawer {
+        final boolean work;
+        final List<Row> shown = new ArrayList<>();
+        TextView notices, fold;
+        View page;
+        EditText search;
+        TextView sortButton;
+        ListView list;
+        BaseAdapter adapter;
+        Drawer(boolean work) { this.work = work; }
+    }
+
+    private final List<App> apps = new ArrayList<>();
+    private Drawer personal, work;
+    private LauncherApps launcher;
+    private UserManager users;
+    private String marks;
+    private AppIcons appIcons;
+    Theme theme;
+    /** The window currently open, if any. */
+    private Dialog window;
+    private SharedPreferences prefs;
+    private Pins pins;
+    private SharedPreferences counts;
+    private SharedPreferences renames;
+    private Sort sort;
+    private MediaBar media;
+    private StatusRow status;
+    private Pager pager;
+    private LinearLayout pinned;
+    private Sliders sliders;
+    Layout layout;
+    private Widgets widgets;
+    private SketchView preview;
+    /** Set while one of our own screens (or a widget's setup) covers the launcher. */
+    private boolean stay;
+    /** The page of the space chosen as home. */
+    private View homeView;
+    private EditText web;
+    private Tray tray;
+    /** Fills the space behind the navigation buttons (and the keyboard). */
+    private View below;
+    private boolean fullscreen;
+    private TextView homeNotices;
+    private TextView dots;
+
+    private final LauncherApps.Callback packages = new LauncherApps.Callback() {
+        @Override public void onPackageAdded(String p, UserHandle u) { loadApps(); }
+        @Override public void onPackageRemoved(String p, UserHandle u) { loadApps(); }
+        @Override public void onPackageChanged(String p, UserHandle u) {
+            appIcons.clear();
+            loadApps();
+        }
+        @Override public void onPackagesAvailable(String[] p, UserHandle u, boolean r) { loadApps(); }
+        @Override public void onPackagesUnavailable(String[] p, UserHandle u, boolean r) { loadApps(); }
+    };
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        theme = new Theme(this);
+        MediaAccess.load(this);
+        launcher = (LauncherApps) getSystemService(LAUNCHER_APPS_SERVICE);
+        users = (UserManager) getSystemService(USER_SERVICE);
+        marks = theme.prefs.getString("marks", Marks.STYLES[0]);
+        appIcons = new AppIcons(launcher, getResources(), theme, this::redrawIcons);
+        prefs = getSharedPreferences("launcher", MODE_PRIVATE);
+        counts = getSharedPreferences("launches", MODE_PRIVATE);
+        renames = getSharedPreferences("names", MODE_PRIVATE);
+        sort = Sort.valueOf(prefs.getString("sort", Sort.NAME_AZ.name()));
+
+        fullscreen = theme.prefs.getBoolean("fullscreen", false);
+        paintWindow();
+        LinearLayout root = column();
+        tray = null;
+        if (fullscreen) {
+            tray = new Tray(this, theme);
+            root.addView(tray, new LinearLayout.LayoutParams(-1, dp(32)));
+        }
+        pager = new Pager(this);
+        personal = new Drawer(false);
+        work = new Drawer(true);
+        layout = layout(theme);
+        widgets = new Widgets(this, theme);
+        widgets.cleanUp(layout);
+        buildPages();
+        pager.listener = page -> {
+            drawDots(page);
+            Layout.Space space = space(page);
+            if (page == home() || space.kind.equals(Layout.BLANK)) resetDrawers();
+            else if (space.kind.equals(Layout.SEARCH)) openKeyboard(web);
+            else openKeyboard((space.kind.equals(Layout.APPS) ? personal : work).search);
+        };
+        root.addView(pager, new LinearLayout.LayoutParams(-1, 0, 1));
+        dots = text("", 14, theme.dim);
+        dots.setGravity(Gravity.CENTER);
+        dots.setPadding(0, dp(8), 0, dp(12));
+        dots.setVisibility(theme.on("dots") ? View.VISIBLE : View.INVISIBLE);
+        root.addView(dots);
+        below = new View(this);
+        root.addView(below, new LinearLayout.LayoutParams(-1, 0));
+        // The window reaches under the navigation buttons so the wallpaper does too.
+        // Android then no longer resizes it for the keyboard: both are done here.
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            resize(below, insets.getSystemWindowInsetBottom());
+            // without our own status line, keep clear of Android's
+            v.setPadding(0, tray == null ? insets.getSystemWindowInsetTop() : 0, 0, 0);
+            if (tray != null) {
+                int notch = insets.getStableInsetTop();
+                if (Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
+                    notch = Math.max(notch, insets.getDisplayCutout().getSafeInsetTop());
+                }
+                resize(tray, Math.max(dp(32), notch));
+            }
+            return insets;
+        });
+        // after a settings change, stay on the space that was being edited
+        String at = getIntent().getStringExtra("space");
+        getIntent().removeExtra("space");
+        int first = home();
+        for (int i = 0; i < pager.getChildCount(); i++) {
+            if (space(i).name.equals(at)) first = i;
+        }
+        pager.show(first, false);
+        drawDots(pager.page());
+        setContentView(root);
+
+        launcher.registerCallback(packages);
+        showCached();
+        loadApps();
+        String reopen = getIntent().getStringExtra("settings");
+        if (reopen != null) {
+            getIntent().removeExtra("settings");
+            new SettingsMenu(this).show(reopen);
+        }
+    }
+
+    /** The saved spaces; the first time, made from the earlier home screen settings. */
+    static Layout layout(Theme theme) {
+        String saved = theme.prefs.getString("layout", null);
+        if (saved != null) return Layout.parse(saved);
+        List<String> widgets = new ArrayList<>();
+        if (theme.on("notifications")) widgets.add("notices");
+        if (theme.prefs.getBoolean("sliders", false)) widgets.add("sliders");
+        if (theme.on("clock") || theme.on("date")) widgets.add("clock");
+        if (theme.on("battery") || theme.on("weather") || theme.on("lamp")) widgets.add("status");
+        if (theme.on("media")) widgets.add("media");
+        widgets.add("pinned");
+        return Layout.starting(theme.prefs.getBoolean("webPage", true), widgets);
+    }
+
+    private void buildPages() {
+        web = null;
+        homeNotices = null;
+        sliders = null;
+        status = null;
+        media = null;
+        pinned = null;
+        preview = null;
+        homeView = null;
+        View firstBlank = null;
+        for (Layout.Space s : layout.spaces) {
+            if (s.kind.equals(Layout.WORK)) continue; // added once work apps are known
+            View page = s.kind.equals(Layout.SEARCH) ? webPage()
+                    : s.kind.equals(Layout.APPS) ? drawerPage(personal) : widgetPage(s);
+            page.setTag(s);
+            pager.addView(page);
+            if (s.name.equals(layout.home())) homeView = page;
+            if (firstBlank == null && s.kind.equals(Layout.BLANK)) firstBlank = page;
+        }
+        if (homeView == null) homeView = firstBlank;
+    }
+
+    private Layout.Space space(int page) {
+        return (Layout.Space) pager.getChildAt(page).getTag();
+    }
+
+    private int home() {
+        return pager.indexOfChild(homeView);
+    }
+
+    /** The name of the space on screen. */
+    String currentSpace() {
+        return space(pager.page()).name;
+    }
+
+    private static void resize(View v, int height) {
+        ViewGroup.LayoutParams size = v.getLayoutParams();
+        if (size.height == height) return;
+        size.height = height;
+        // not during the insets pass itself, which would ignore the request
+        v.post(() -> v.setLayoutParams(size));
+    }
+
+    void paintWindow() {
+        Window w = getWindow();
+        w.setBackgroundDrawable(Wallpaper.background(this, theme));
+        int bars = Wallpaper.file(this).exists() ? theme.bg : Wallpaper.solid(theme);
+        w.setStatusBarColor(bars);
+        w.setNavigationBarColor(0);
+        if (Build.VERSION.SDK_INT >= 29) w.setNavigationBarContrastEnforced(false);
+        // dark status and navigation icons on a light background
+        int flags = 0;
+        if (Palette.light(bars)) {
+            flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        if (fullscreen) {
+            // our own status line replaces Android's; a swipe from the top still shows that
+            flags |= View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+            if (Build.VERSION.SDK_INT >= 28) {
+                WindowManager.LayoutParams p = w.getAttributes();
+                p.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                w.setAttributes(p);
+            }
+        }
+        flags |= View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+        w.getDecorView().setSystemUiVisibility(flags);
+    }
+
+    /** Applies changed settings and returns to the settings window that was open. */
+    void rebuild(String reopen, String space) {
+        getIntent().putExtra("space", space);
+        getIntent().putExtra("settings", reopen);
+        recreate();
+    }
+
+    void track(Dialog d) {
+        window = d;
+    }
+
+    private void closeWindow() {
+        if (window != null && window.isShowing()) window.dismiss();
+        window = null;
+    }
+
+    void askPlace() {
+        if (status != null) status.askCity();
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        if (widgets.result(request, result)) return;
+        if (request == SettingsMenu.EXPORT && result == RESULT_OK && data != null) {
+            try {
+                Transfer.export(this, data.getData());
+                Toast.makeText(this, "Settings exported", Toast.LENGTH_SHORT).show();
+            } catch (IOException | SecurityException e) {
+                Toast.makeText(this, "Export failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        }
+        if (request == SettingsMenu.IMPORT && result == RESULT_OK && data != null) {
+            try {
+                new SettingsMenu(this).confirmImport(Transfer.read(this, data.getData()));
+            } catch (IOException | SecurityException e) {
+                Toast.makeText(this, "Import failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        }
+        if (request != SettingsMenu.PICK_WALLPAPER || result != RESULT_OK || data == null) return;
+        Uri picture = data.getData();
+        new Thread(() -> {
+            try {
+                Wallpaper.save(getApplicationContext(), picture);
+                theme.prefs.edit().remove("wallColour").apply();
+                runOnUiThread(() -> rebuild("wallpaper", currentSpace()));
+            } catch (IOException | SecurityException e) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        "Wallpaper failed: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    @Override protected void onDestroy() {
+        closeWindow();
+        appIcons.close();
+        launcher.unregisterCallback(packages);
+        super.onDestroy();
+    }
+
+    /** Home button while the launcher is already in front. */
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        closeWindow();
+        pager.show(home(), true);
+        resetDrawers();
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] names, int[] results) {
+        // empty results mean the prompt was interrupted, not answered
+        if (status != null && request == StatusRow.LOCATION_REQUEST && results.length > 0) {
+            status.onLocationAnswer(results[0] == PackageManager.PERMISSION_GRANTED);
+        }
+    }
+
+    /** Dialogs and the keyboard can bring the status bar back. */
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused && fullscreen) paintWindow();
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        stay = false;
+        if (status != null) status.start();
+        if (sliders != null) sliders.start();
+        widgets.start();
+        if (preview != null) {
+            preview.drawing = SketchActivity.load(this);
+            preview.invalidate();
+        }
+        if (tray != null) tray.start();
+        if (media != null) media.start();
+        MediaAccess.watcher = () -> runOnUiThread(this::remark);
+        if (Build.VERSION.SDK_INT >= 24 && MediaBar.allowed(this)) {
+            // the phone's task killer can leave the listener unbound
+            NotificationListenerService.requestRebind(new ComponentName(this, MediaAccess.class));
+        }
+        remark();
+    }
+
+    @Override protected void onStop() {
+        super.onStop();
+        if (status != null) status.stop();
+        if (sliders != null) sliders.stop();
+        widgets.stop();
+        if (tray != null) tray.stop();
+        if (media != null) media.stop();
+        MediaAccess.watcher = null;
+        if (!stay) {
+            pager.show(home(), false);
+            resetDrawers();
+        }
+    }
+
+    /** A launcher never exits: back returns to the clock. */
+    @Override public void onBackPressed() {
+        pager.show(home(), true);
+    }
+
+    /** A blank space filled with its widgets, in order. */
+    private View widgetPage(Layout.Space space) {
+        LinearLayout page = column();
+        page.setPadding(dp(32), 0, dp(32), 0);
+        // a long press on empty space: rows and buttons keep their own
+        page.setOnLongClickListener(v -> {
+            new SettingsMenu(this).show("home");
+            return true;
+        });
+        doubleTapLocks(page);
+
+        // notifications and sliders listed first stay at the top; the rest is centred
+        int top = 0;
+        while (top < space.widgets.size() && (space.widgets.get(top).equals("notices")
+                || space.widgets.get(top).equals("sliders"))) {
+            add(page, space.widgets.get(top), dp(top == 0 ? 20 : 12));
+            top++;
+        }
+        page.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
+        for (int i = top; i < space.widgets.size(); i++) {
+            add(page, space.widgets.get(i), i == top ? 0 : dp(12));
+        }
+        page.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
+        if (space.widgets.isEmpty()) {
+            TextView hint = text("hold to add widgets", 14, theme.dim);
+            hint.setGravity(Gravity.CENTER);
+            page.addView(hint, 1);
+        }
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.addView(page);
+        return scroll;
+    }
+
+    private void add(LinearLayout page, String widget, int gap) {
+        View view = widget(widget);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.topMargin = gap;
+        page.addView(view, p);
+    }
+
+    private View widget(String name) {
+        if (name.startsWith("android:")) return androidWidget(Integer.parseInt(name.substring(8)));
+        if (name.startsWith("pending:")) {
+            TextView set = button("set up: " + widgets.label(name));
+            set.setOnClickListener(v -> widgets.restore(name, layout.where(name).name));
+            return set;
+        }
+        switch (name) {
+            case "sketch":
+                return sketchWidget();
+            case "notices":
+                homeNotices = button("");
+                homeNotices.setOnClickListener(v -> showNotices());
+                return homeNotices;
+            case "sliders":
+                sliders = new Sliders(this, theme);
+                sliders.setBackground(theme.widgetBox());
+                return sliders;
+            case "clock":
+                LinearLayout time = new LinearLayout(this);
+                time.setOrientation(LinearLayout.VERTICAL);
+                if (theme.on("clock")) time.addView(clock("HH:mm", "h:mm", 56, theme.fg));
+                if (theme.on("date")) time.addView(clock("EEE, MMM d", "EEE, MMM d", 16, theme.dim));
+                time.setBackground(theme.widgetBox());
+                time.setPadding(0, dp(4), 0, dp(8));
+                return time;
+            case "status":
+                status = new StatusRow(this, theme);
+                status.setBackground(theme.widgetBox());
+                return status;
+            case "media":
+                media = new MediaBar(this, theme);
+                media.setBackground(theme.widgetBox());
+                media.setPadding(dp(8), 0, dp(8), 0);
+                return media;
+            case "apps button":
+            case "work button":
+                boolean ofWork = name.equals("work button");
+                TextView open = button((ofWork ? "Work apps" : "Apps") + "  \u2315");
+                open.setOnClickListener(v -> findApp(ofWork));
+                return open;
+            default:
+                return pinnedBox();
+        }
+    }
+
+    private View androidWidget(int id) {
+        View view = widgets.view(id);
+        if (view == null) {
+            TextView gone = button("widget unavailable");
+            gone.setTextColor(theme.dim);
+            return gone;
+        }
+        FrameLayout box = new FrameLayout(this);
+        box.setBackground(theme.widgetBox());
+        box.addView(view, new FrameLayout.LayoutParams(-1, widgets.height(id)));
+        return box;
+    }
+
+    /** A look at the sketch; tap to draw. */
+    private View sketchWidget() {
+        FrameLayout box = new FrameLayout(this);
+        preview = new SketchView(this, theme);
+        preview.setClickable(false);
+        Drawable frame = theme.widgetBox();
+        box.setBackground(frame != null ? frame : theme.panel());
+        box.addView(preview, new FrameLayout.LayoutParams(-1, dp(170)));
+        TextView hint = text("sketch  \u270e", 13, theme.dim);
+        hint.setPadding(dp(8), dp(4), dp(8), dp(4));
+        box.addView(hint);
+        View touch = new View(this);
+        touch.setBackground(theme.pressable());
+        touch.setContentDescription("Open sketch pad");
+        touch.setOnClickListener(v -> {
+            stay = true;
+            startActivity(new Intent(this, SketchActivity.class));
+        });
+        box.addView(touch, new FrameLayout.LayoutParams(-1, dp(170)));
+        return box;
+    }
+
+    /** Call before opening a screen that should return to the same space. */
+    void stayHere() {
+        stay = true;
+    }
+
+    Widgets widgets() {
+        return widgets;
+    }
+
+    /** A one line widget that does something when tapped. */
+    private TextView button(String label) {
+        TextView v = text(label, 15, theme.fg);
+        v.setGravity(Gravity.CENTER);
+        v.setMinHeight(dp(48));
+        Drawable box = theme.widgetBox();
+        v.setBackground(box == null ? theme.pressable()
+                : new LayerDrawable(new Drawable[] {box, theme.pressable()}));
+        return v;
+    }
+
+    private View pinnedBox() {
+        pinned = column();
+        pinned.setShowDividers(theme.prefs.getBoolean("pinnedLines", true)
+                ? LinearLayout.SHOW_DIVIDER_MIDDLE : LinearLayout.SHOW_DIVIDER_NONE);
+        GradientDrawable divider = new GradientDrawable();
+        divider.setColor(theme.line);
+        divider.setSize(-1, dp(1));
+        pinned.setDividerDrawable(divider);
+        GradientDrawable box = new GradientDrawable();
+        if (theme.prefs.getBoolean("pinnedFrame", true)) box.setStroke(dp(1), theme.line);
+        if (theme.panel() != null) box.setColor((theme.bg & 0x00ffffff) | 0xc8000000);
+        pinned.setBackground(box);
+        pinned.setPadding(dp(1), dp(1), dp(1), dp(1));
+        if (pins != null) drawPins();
+        return pinned;
+    }
+
+    /** The apps list as a window: type to narrow it down, tap to open. */
+    private void findApp(boolean ofWork) {
+        Tui w = new Tui(this, theme, ofWork ? "Work apps" : "Apps").limit(7);
+        EditText field = new EditText(this);
+        field.setTypeface(theme.mono);
+        field.setTextSize(16);
+        field.setTextColor(theme.fg);
+        field.setHintTextColor(theme.dim);
+        field.setHint("search  \u2315");
+        field.setSingleLine(true);
+        field.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        LinearLayout found = new LinearLayout(this);
+        found.setOrientation(LinearLayout.VERTICAL);
+        List<App> shown = new ArrayList<>();
+        Runnable list = () -> {
+            String q = field.getText().toString().trim().toLowerCase(Locale.getDefault());
+            shown.clear();
+            found.removeAllViews();
+            for (App a : apps) {
+                String names = (a.label + "\n" + a.original).toLowerCase(Locale.getDefault());
+                if (a.work == ofWork && names.contains(q)) shown.add(a);
+            }
+            Collections.sort(shown, sort.order());
+            for (App a : shown) {
+                TextView row = row();
+                row.setText(marked(a));
+                row.setTextSize(16);
+                row.setBackground(theme.pressable());
+                row.setOnClickListener(v -> {
+                    w.dialog.dismiss();
+                    launch(a);
+                });
+                found.addView(row);
+            }
+            if (shown.isEmpty()) found.addView(text("  nothing found", 14, theme.dim));
+        };
+        field.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) { list.run(); }
+        });
+        field.setOnEditorActionListener((v, action, event) -> {
+            if (!shown.isEmpty()) {
+                w.dialog.dismiss();
+                launch(shown.get(0));
+            }
+            return true;
+        });
+        list.run();
+        w.view(field);
+        w.view(found);
+        track(w.show());
+    }
+
+    /** Two taps on empty space of this page turn the screen off. */
+    private void doubleTapLocks(View page) {
+        if (Build.VERSION.SDK_INT < 28 || !theme.prefs.getBoolean("doubleTap", true)) return;
+        GestureDetector taps = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onDoubleTap(MotionEvent e) {
+                if (!LockService.lock()) askToEnableLock();
+                return true;
+            }
+        });
+        page.setClickable(true); // so that the whole gesture arrives here
+        // false: the page still handles its long press
+        page.setOnTouchListener((v, e) -> {
+            taps.onTouchEvent(e);
+            return false;
+        });
+    }
+
+    private void askToEnableLock() {
+        Tui w = new Tui(this, theme, "Double tap to lock");
+        w.note("Android needs the launcher's lock service switched on under Accessibility. "
+                + "It can only lock the screen.");
+        w.item("open accessibility settings >", () -> {
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            } catch (ActivityNotFoundException e) {
+                Toast.makeText(this, "Cannot open it: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        });
+        w.item("turn double tap off", () -> {
+            theme.prefs.edit().putBoolean("doubleTap", false).apply();
+            recreate();
+        });
+        w.item("[ close ]", () -> {});
+        track(w.show());
+    }
+
+    /** Left of home: type, press search, and the browser opens. */
+    private View webPage() {
+        LinearLayout page = column();
+        page.setPadding(0, dp(24), 0, 0);
+        page.setBackgroundColor(theme.scrim());
+        doubleTapLocks(page);
+        web = new EditText(this);
+        web.setTypeface(theme.mono, Typeface.BOLD);
+        theme.style(web);
+        web.setTextSize(20);
+        web.setTextColor(theme.fg);
+        web.setHintTextColor(theme.fg);
+        web.setBackground(null);
+        web.setSingleLine(true);
+        web.setPadding(dp(24), dp(18), dp(24), dp(14));
+        web.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT);
+        web.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        web.setOnEditorActionListener((v, action, event) -> {
+            searchWeb(web.getText().toString());
+            return true;
+        });
+        for (View v : new View[] {new View(this), web, new View(this)}) {
+            if (v == web) {
+                page.addView(v);
+            } else {
+                v.setBackgroundColor(theme.line);
+                page.addView(v, new LinearLayout.LayoutParams(-1, dp(1)));
+            }
+        }
+        // tap to switch between engines and assistants without leaving the page
+        TextView note = row();
+        note.setSingleLine(false);
+        note.setBackground(theme.pressable());
+        note.setOnClickListener(v -> chooseTarget(note));
+        page.addView(note);
+        drawTarget(note);
+        return page;
+    }
+
+    private String target() {
+        return theme.prefs.getString("engine", Web.ENGINES[0]);
+    }
+
+    private void drawTarget(TextView note) {
+        Map<String, String> all = Targets.all(this);
+        String name = all.get(target());
+        if (name == null) name = "an app that was removed";
+        web.setHint((Targets.isEngine(target()) ? "Search the web" : "Ask") + "  \u2315");
+        note.setTextSize(14);
+        note.setTextColor(theme.dim);
+        note.setText("with " + name + "  \u25be");
+    }
+
+    private void chooseTarget(TextView note) {
+        hideKeyboard();
+        Tui menu = new Tui(this, theme, "Search with").limit(8);
+        for (Map.Entry<String, String> t : Targets.all(this).entrySet()) {
+            menu.exact((t.getKey().equals(target()) ? "(*) " : "( ) ") + t.getValue(), () -> {
+                theme.prefs.edit().putString("engine", t.getKey()).apply();
+                drawTarget(note);
+                openKeyboard(web);
+            });
+        }
+        track(menu.show());
+    }
+
+    /** To the browser (like xdg-open), or to the chosen app as shared text. */
+    private void searchWeb(String typed) {
+        if (typed.trim().isEmpty()) return;
+        hideKeyboard();
+        try {
+            startActivity(Targets.send(target(), typed.trim()));
+        } catch (ActivityNotFoundException | SecurityException e) {
+            Toast.makeText(this, "Cannot send it: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private View drawerPage(Drawer drawer) {
+        LinearLayout page = column();
+        page.setPadding(0, dp(24), 0, 0); // keeps search and gear clear of the status bar
+        page.setBackgroundColor(theme.scrim());
+        EditText search = new EditText(this);
+        drawer.search = search;
+        search.setTypeface(theme.mono);
+        search.setTextSize(20);
+        search.setTextColor(theme.fg);
+        search.setHintTextColor(theme.fg);
+        search.setTypeface(theme.mono, Typeface.BOLD);
+        theme.style(search);
+        search.setHint((drawer.work ? "Work" : "All Apps") + "  \u2315");
+        search.setBackground(null);
+        search.setSingleLine(true);
+        search.setPadding(dp(24), dp(18), dp(24), dp(14));
+        search.setImeOptions(EditorInfo.IME_ACTION_GO | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) { filter(drawer); }
+        });
+        search.setOnEditorActionListener((v, action, event) -> {
+            for (Row r : drawer.shown) {
+                if (r.app != null) {
+                    launch(r.app);
+                    break;
+                }
+            }
+            return true;
+        });
+        TextView sortButton = text("", 16, theme.fg);
+        drawer.sortButton = sortButton;
+        sortButton.setGravity(Gravity.CENTER);
+        sortButton.setMinWidth(dp(64));
+        sortButton.setPadding(dp(8), 0, dp(8), 0);
+        sortButton.setBackground(theme.pressable());
+        sortButton.setContentDescription("Sort apps");
+        sortButton.setOnClickListener(v -> chooseSort());
+        sortButton.setText(sort.tag + " \u2195");
+        LinearLayout header = new LinearLayout(this);
+        header.addView(search, new LinearLayout.LayoutParams(0, -2, 1));
+        header.addView(sortButton, new LinearLayout.LayoutParams(-2, -1));
+        TextView fold = text("", 22, theme.fg);
+        fold.setTypeface(theme.icons);
+        fold.setGravity(Gravity.CENTER);
+        fold.setBackground(theme.pressable());
+        fold.setOnClickListener(v -> foldAll(!prefs.getBoolean("allFolded", false)));
+        drawer.fold = fold;
+        header.addView(fold, new LinearLayout.LayoutParams(dp(48), -1));
+        TextView gear = text(Format.glyph(0xF0493), 22, theme.fg);
+        gear.setTypeface(theme.icons);
+        gear.setGravity(Gravity.CENTER);
+        gear.setBackground(theme.pressable());
+        gear.setContentDescription("Settings");
+        gear.setOnClickListener(v -> {
+            hideKeyboard();
+            new SettingsMenu(this).show("main");
+        });
+        header.addView(gear, new LinearLayout.LayoutParams(dp(52), -1));
+        View above = new View(this);
+        above.setBackgroundColor(theme.line);
+        page.addView(above, new LinearLayout.LayoutParams(-1, dp(1)));
+        page.addView(header);
+        View rule = new View(this);
+        rule.setBackgroundColor(theme.line);
+        page.addView(rule, new LinearLayout.LayoutParams(-1, dp(1)));
+
+        // stays put above the list, whatever the order or the scroll position
+        TextView notices = row();
+        notices.setOnClickListener(v -> toggle("notifications"));
+        drawer.notices = notices;
+        notices.setBackground(theme.pressable());
+        page.addView(notices);
+
+        List<Row> shown = drawer.shown;
+        BaseAdapter adapter = new BaseAdapter() {
+            @Override public int getCount() { return shown.size(); }
+            @Override public Object getItem(int i) { return shown.get(i); }
+            @Override public long getItemId(int i) { return i; }
+            @Override public View getView(int i, View old, ViewGroup parent) {
+                TextView view = old != null ? (TextView) old : row();
+                Row r = shown.get(i);
+                if (r.app != null) {
+                    view.setText(marked(r.app));
+                    view.setTextColor(theme.fg);
+                    icon(view, r.app);
+                } else {
+                    view.setText(r.text);
+                    view.setTextColor(theme.dim);
+                    view.setCompoundDrawables(null, null, null, null);
+                }
+                return view;
+            }
+        };
+        ListView list = new ListView(this);
+        drawer.adapter = adapter;
+        drawer.list = list;
+        list.setAdapter(adapter);
+        if (theme.prefs.getBoolean("listLines", false)) {
+            list.setDivider(new ColorDrawable(theme.line));
+            list.setDividerHeight(1); // one physical pixel
+        } else {
+            list.setDivider(null);
+        }
+        list.setSelector(theme.pressable());
+        list.setVerticalScrollBarEnabled(false);
+        list.setOnItemClickListener((AdapterView<?> p, View v, int i, long id) -> {
+            Row r = shown.get(i);
+            if (r.app != null) launch(r.app);
+            else if (r.section != null) toggle(r.section);
+        });
+        list.setOnItemLongClickListener((p, v, i, id) -> {
+            if (shown.get(i).app != null) appMenu(shown.get(i).app, false);
+            return true;
+        });
+        list.setOnScrollListener(new AbsListView.OnScrollListener() {
+            @Override public void onScrollStateChanged(AbsListView v, int s) {
+                if (s == SCROLL_STATE_TOUCH_SCROLL) hideKeyboard();
+            }
+            @Override public void onScroll(AbsListView v, int a, int b, int c) {}
+        });
+        page.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+        drawer.page = page;
+        return page;
+    }
+
+    private void icon(TextView row, App app) {
+        row.setCompoundDrawables(
+                appIcons.get(app.id, app.component, app.user, app.label), null, null, null);
+        row.setCompoundDrawablePadding(dp(16));
+    }
+
+    private final Runnable showIcons = () -> {
+        if (personal.adapter != null) personal.adapter.notifyDataSetChanged();
+        if (work.adapter != null) work.adapter.notifyDataSetChanged();
+        if (pins != null) drawPins();
+    };
+
+    /** Several icons arriving together redraw the lists once. */
+    private void redrawIcons() {
+        pager.removeCallbacks(showIcons);
+        pager.postDelayed(showIcons, 50);
+    }
+
+    /** The app's name with its notification mark in red. */
+    private CharSequence marked(App app) {
+        int n = app.marked();
+        if (n == 0) return app.label;
+        String before = Marks.before(marks, n), after = Marks.after(marks, n);
+        SpannableString s = new SpannableString(before + app.label + after);
+        int red = Palette.light(theme.bg) ? 0xffc62828 : 0xffff5f5f;
+        s.setSpan(new ForegroundColorSpan(red), 0, before.length(), 0);
+        s.setSpan(new ForegroundColorSpan(red), s.length() - after.length(), s.length(), 0);
+        return s;
+    }
+
+    /** The work page exists only while there are work apps. */
+    /** The work page exists only while there are work apps. */
+    private void syncWorkPage() {
+        boolean wanted = false;
+        for (App a : apps) wanted |= a.work;
+        int index = 0;
+        Layout.Space space = null;
+        for (Layout.Space s : layout.spaces) {
+            if (s.kind.equals(Layout.WORK)) {
+                space = s;
+                break;
+            }
+            index++;
+        }
+        boolean present = work.page != null && work.page.getParent() == pager;
+        int at = pager.page();
+        View on = pager.getChildAt(at);
+        if (space != null && wanted && !present) {
+            if (work.page == null) drawerPage(work);
+            work.page.setTag(space);
+            pager.addView(work.page, Math.min(index, pager.getChildCount()));
+            if (space.name.equals(layout.home())) {
+                boolean wasHome = on == homeView;
+                homeView = work.page;
+                if (wasHome) on = homeView;
+            }
+        } else if (!wanted && present) {
+            if (homeView == work.page) homeView = pager.getChildAt(index == 0 ? 1 : 0);
+            if (on == work.page) on = homeView;
+            pager.removeView(work.page);
+        }
+        // stay on the same page although positions may have moved
+        pager.show(pager.indexOfChild(on), false);
+        drawDots(pager.page());
+    }
+
+    /** The list from last time, so a cold start is not empty while labels are read. */
+    private void showCached() {
+        for (String line : getSharedPreferences("cache", MODE_PRIVATE).getString("apps", "").split("\n")) {
+            String[] part = line.split("\t", 3);
+            if (part.length != 3) continue;
+            String[] id = part[0].split("#", 2);
+            UserHandle user = id.length == 1 ? Process.myUserHandle()
+                    : users.getUserForSerialNumber(Long.parseLong(id[1]));
+            ComponentName name = ComponentName.unflattenFromString(id[0]);
+            if (user != null && name != null) {
+                apps.add(new App(part[2], name, user, Long.parseLong(part[1])));
+            }
+        }
+        name();
+        if (apps.isEmpty() || !prefs.contains("pins")) return;
+        pins = new Pins(prefs.getString("pins", ""));
+        drawPins();
+        syncWorkPage();
+        refilter();
+    }
+
+    /** Tags shared names, separately per profile, then applies the user's renames. */
+    private void name() {
+        for (boolean isWork : new boolean[] {false, true}) {
+            List<App> profile = new ArrayList<>();
+            List<Names.Entry> entries = new ArrayList<>();
+            for (App a : apps) {
+                if (a.work != isWork) continue;
+                profile.add(a);
+                entries.add(new Names.Entry(a.original, a.component.getPackageName()));
+            }
+            List<String> names = Names.distinct(entries);
+            for (int i = 0; i < profile.size(); i++) {
+                App a = profile.get(i);
+                a.label = renames.getString(a.id, names.get(i));
+            }
+        }
+    }
+
+    /** An empty name goes back to the automatic one. */
+    private void rename(App app) {
+        Tui w = new Tui(this, theme, "Rename " + app.original);
+        w.input(app.label, "empty = original", text -> {
+            if (text.isEmpty()) renames.edit().remove(app.id).apply();
+            else renames.edit().putString(app.id, text).apply();
+            name();
+            refilter();
+            drawPins();
+        });
+        w.item("[x] cancel", () -> {});
+        track(w.show());
+    }
+
+    private void cache() {
+        StringBuilder out = new StringBuilder();
+        for (App a : apps) {
+            out.append(a.id).append('\t').append(a.installed).append('\t')
+                    .append(a.original.replace('\n', ' ')).append('\n');
+        }
+        getSharedPreferences("cache", MODE_PRIVATE).edit().putString("apps", out.toString()).apply();
+    }
+
+    /** Reading every label is slow on old phones, so it happens off the UI thread. */
+    private void loadApps() {
+        long began = SystemClock.elapsedRealtime();
+        new Thread(() -> {
+            List<App> found = new ArrayList<>();
+            for (UserHandle user : users.getUserProfiles()) {
+                for (LauncherActivityInfo info : launcher.getActivityList(null, user)) {
+                    ComponentName name = info.getComponentName();
+                    if (name.getPackageName().equals(getPackageName())) continue;
+                    found.add(new App(info.getLabel().toString(), name, user,
+                            info.getFirstInstallTime()));
+                }
+            }
+            runOnUiThread(() -> {
+                apps.clear();
+                apps.addAll(found);
+                cache();
+                name();
+                Log.i("intuitile", found.size() + " apps read in "
+                        + (SystemClock.elapsedRealtime() - began) + " ms");
+                if (!prefs.contains("pins")) seedPins();
+                pins = new Pins(prefs.getString("pins", ""));
+                // forget apps that were uninstalled, so their slots free up
+                for (String id : new ArrayList<>(pins.ids())) {
+                    if (find(id) == null && !installed(id)) pins.remove(id);
+                }
+                savePins();
+                syncWorkPage();
+                refilter();
+            });
+        }).start();
+    }
+
+    /** First run: pin the phone's own dialer, messages, camera and so on. */
+    private void seedPins() {
+        Intent[] wanted = {
+                new Intent(Intent.ACTION_DIAL),
+                new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")),
+                new Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
+                new Intent(Intent.ACTION_VIEW, Uri.parse("http://example.com")),
+                Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC),
+                Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY),
+        };
+        Pins first = new Pins("");
+        for (Intent i : wanted) {
+            App app = pick(i);
+            if (app != null) first.add(app.id);
+        }
+        prefs.edit().putString("pins", first.save()).apply();
+    }
+
+    /** The default app for an intent, or else the first preinstalled one that handles it. */
+    private App pick(Intent i) {
+        PackageManager pm = getPackageManager();
+        List<ResolveInfo> candidates = new ArrayList<>();
+        ResolveInfo preferred = pm.resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY);
+        if (preferred != null) candidates.add(preferred);
+        for (ResolveInfo r : pm.queryIntentActivities(i, 0)) {
+            if ((r.activityInfo.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0) candidates.add(r);
+        }
+        for (ResolveInfo r : candidates) {
+            for (App a : apps) {
+                if (!a.work && a.component.getPackageName().equals(r.activityInfo.packageName)) return a;
+            }
+        }
+        return null;
+    }
+
+    private App find(String id) {
+        for (App a : apps) if (a.id.equals(id)) return a;
+        return null;
+    }
+
+    /** True for apps that are only disabled or being updated: keep their pin. */
+    private boolean installed(String id) {
+        String[] part = id.split("#", 2);
+        if (part.length == 2) { // work apps: keep the pin while the profile is paused
+            UserHandle user = users.getUserForSerialNumber(Long.parseLong(part[1]));
+            return user != null && users.isQuietModeEnabled(user);
+        }
+        ComponentName name = ComponentName.unflattenFromString(id);
+        if (name == null) return false;
+        try {
+            getPackageManager().getPackageInfo(name.getPackageName(), 0);
+            return getPackageManager().getLaunchIntentForPackage(name.getPackageName()) == null;
+        } catch (PackageManager.NameNotFoundException gone) {
+            return false;
+        }
+    }
+
+    /** Notification counts changed. */
+    private void remark() {
+        refilter();
+        if (pins != null) drawPins();
+        if (tray != null) tray.unread(unread(null).size());
+        if (homeNotices != null) {
+            boolean any = !unread(null).isEmpty();
+            drawHeading(homeNotices, any, any ? "Notifications *" : "No Notifications");
+        }
+    }
+
+    private void refilter() {
+        filter(personal);
+        filter(work);
+    }
+
+    /**
+     * The notification section first (when open), then search results in the
+     * chosen order; by name, under letter headings that can be closed.
+     */
+    private void filter(Drawer d) {
+        if (d.adapter == null) return;
+        String q = d.search.getText().toString().trim().toLowerCase(Locale.getDefault());
+        List<App> found = new ArrayList<>();
+        for (App a : apps) {
+            // a renamed app is still found by its own name
+            String names = (a.label + "\n" + a.original).toLowerCase(Locale.getDefault());
+            if (a.work == d.work && (q.isEmpty() || names.contains(q))) found.add(a);
+        }
+        Collections.sort(found, sort.order());
+
+        List<App> waiting = unread(d.work);
+        boolean open = prefs.getBoolean("open:notifications", false);
+        drawHeading(d.notices, !waiting.isEmpty(), (open ? "\u25be " : "\u25b8 ") + "Notifications"
+                + (waiting.isEmpty() ? "" : " [" + waiting.size() + "] *"));
+        boolean allFolded = prefs.getBoolean("allFolded", false);
+        d.fold.setText(Format.glyph(allFolded ? 984399 : 984398));
+        d.fold.setContentDescription(allFolded ? "Open all groups" : "Close all groups");
+        d.shown.clear();
+        if (open && q.isEmpty()) {
+            if (waiting.isEmpty()) d.shown.add(new Row(null, "no new notifications", null));
+            for (App a : waiting) d.shown.add(new Row(a, null, null));
+        }
+
+        boolean searching = !q.isEmpty();
+        boolean letters = !searching && (sort == Sort.NAME_AZ || sort == Sort.NAME_ZA);
+        // in the other orders there are no letters, so one heading folds the lot
+        boolean visible = true;
+        if (!searching && !letters && allFolded) {
+            visible = !closed("all");
+            d.shown.add(new Row(null, (visible ? "\u25be " : "\u25b8 ") + "Apps", "all"));
+        }
+        String current = null;
+        for (App a : found) {
+            if (letters) {
+                String letter = Names.letter(a.label);
+                if (!letter.equals(current)) {
+                    current = letter;
+                    visible = !closed("letter " + letter);
+                    d.shown.add(new Row(null, (visible ? "\u25be " : "\u25b8 ") + letter,
+                            "letter " + letter));
+                }
+            }
+            if (visible) d.shown.add(new Row(a, null, null));
+        }
+        d.adapter.notifyDataSetChanged();
+    }
+
+    /** A group is closed if all were folded, unless it was toggled since (or the reverse). */
+    private boolean closed(String section) {
+        return prefs.getBoolean("allFolded", false) ^ prefs.getBoolean("flip:" + section, false);
+    }
+
+    private void toggle(String section) {
+        String key = section.equals("notifications") ? "open:notifications" : "flip:" + section;
+        prefs.edit().putBoolean(key, !prefs.getBoolean(key, false)).apply();
+        refilter();
+        if (section.equals("notifications")) {
+            personal.list.setSelection(0);
+            if (work.list != null) work.list.setSelection(0);
+        }
+    }
+
+    /** Closes or opens every group at once; remembered across restarts. */
+    private void foldAll(boolean folded) {
+        SharedPreferences.Editor edit = prefs.edit();
+        for (String key : prefs.getAll().keySet()) {
+            if (key.startsWith("flip:") || key.startsWith("closed:")) edit.remove(key);
+        }
+        edit.putBoolean("allFolded", folded);
+        if (folded) edit.putBoolean("open:notifications", false);
+        edit.apply();
+        refilter();
+    }
+
+    /** Apps with unread notifications, by name; null for both profiles. */
+    private List<App> unread(Boolean ofWork) {
+        List<App> waiting = new ArrayList<>();
+        for (App a : apps) {
+            if ((ofWork == null || a.work == ofWork) && a.unread() > 0) waiting.add(a);
+        }
+        Collections.sort(waiting, Sort.NAME_AZ.order());
+        return waiting;
+    }
+
+    /** Bold: highlighted with a red star while something is unread, dim otherwise. */
+    private void drawHeading(TextView v, boolean unread, String text) {
+        SpannableString s = new SpannableString(text);
+        if (unread) {
+            int red = Palette.light(theme.bg) ? 0xffc62828 : 0xffff5f5f;
+            s.setSpan(new ForegroundColorSpan(red), s.length() - 1, s.length(), 0);
+        }
+        v.setTypeface(theme.mono, Typeface.BOLD);
+        v.setTextColor(unread ? theme.accent : theme.dim);
+        v.setText(s);
+    }
+
+    /** The home screen's list of apps with unread notifications. */
+    private void showNotices() {
+        Tui w = new Tui(this, theme, "Notifications");
+        if (!MediaBar.allowed(this)) {
+            w.note("Notification access is off.");
+            w.item("grant access >", () -> startActivity(
+                    new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+        } else {
+            List<App> waiting = unread(null);
+            if (waiting.isEmpty()) w.note("no new notifications");
+            for (App a : waiting) {
+                int n = a.unread();
+                w.exact(a.label + (a.work ? " (work)" : "") + " [" + n + "]", () -> launch(a));
+            }
+            if (!waiting.isEmpty()) {
+                w.item("mark all as read", () -> MediaAccess.clearAll(this));
+            }
+        }
+        w.item("[ close ]", () -> {});
+        track(w.show());
+    }
+
+    private void chooseSort() {
+        hideKeyboard();
+        Tui menu = new Tui(this, theme, "Sort by");
+        for (Sort s : Sort.values()) {
+            menu.item((s == sort ? "(*) " : "( ) ") + s.title, () -> {
+                sort = s;
+                prefs.edit().putString("sort", sort.name()).apply();
+                for (Drawer d : new Drawer[] {personal, work}) {
+                    if (d.sortButton == null) continue;
+                    d.sortButton.setText(sort.tag + " \u2195");
+                    d.list.setSelection(0);
+                }
+                refilter();
+            });
+        }
+        track(menu.show());
+    }
+
+    /** The long-press menu of an app, on the home screen or in the list. */
+    private void appMenu(App app, boolean onHome) {
+        if (pins == null) return;
+        hideKeyboard();
+        Tui menu = new Tui(this, theme, app.label);
+        if (onHome) {
+            int at = pins.ids().indexOf(app.id);
+            if (at > 0) menu.item("[^] move up", () -> move(app, -1));
+            if (at < pins.ids().size() - 1) menu.item("[v] move down", () -> move(app, 1));
+        }
+        menu.item(pins.has(app.id) ? "[-] unpin" : "[+] pin to home", () -> togglePin(app));
+        menu.item("[r] rename", () -> rename(app));
+        menu.item("[i] app info", () -> appInfo(app));
+        if (removable(app)) menu.item("[!] uninstall", () -> uninstall(app));
+        menu.item("[x] cancel", () -> {});
+        track(menu.show());
+    }
+
+    private void move(App app, int by) {
+        pins.move(app.id, by);
+        savePins();
+    }
+
+    /** Preinstalled apps cannot be uninstalled (app info can disable them). */
+    private boolean removable(App app) {
+        try {
+            LauncherActivityInfo info = launcher.resolveActivity(
+                    new Intent().setComponent(app.component), app.user);
+            return info != null
+                    && (info.getApplicationInfo().flags & ApplicationInfo.FLAG_SYSTEM) == 0;
+        } catch (SecurityException e) {
+            return false;
+        }
+    }
+
+    /** Android shows its own confirmation before removing anything. */
+    private void uninstall(App app) {
+        Intent i = new Intent(Intent.ACTION_DELETE,
+                Uri.fromParts("package", app.component.getPackageName(), null))
+                .putExtra(Intent.EXTRA_USER, app.user);
+        try {
+            startActivity(i);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            Toast.makeText(this, "Cannot uninstall: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void appInfo(App app) {
+        try {
+            launcher.startAppDetailsActivity(app.component, app.user, null, null);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            Toast.makeText(this, "Cannot open app info: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void drawPins() {
+        if (pinned == null) return; // no space holds the pinned apps
+        pinned.removeAllViews();
+        for (int i = 0; i < Pins.MAX; i++) {
+            App app = i < pins.ids().size() ? find(pins.ids().get(i)) : null;
+            TextView row = row();
+            row.setBackground(theme.pressable());
+            if (app == null) {
+                row.setText("+");
+                row.setTextColor(theme.line);
+                row.setOnClickListener(v -> {
+                    if (layout.has(Layout.APPS) && personal.page != null) {
+                        pager.show(pager.indexOfChild(personal.page), true);
+                    } else {
+                        findApp(false);
+                    }
+                });
+            } else {
+                row.setText(marked(app));
+                icon(row, app);
+                row.setOnClickListener(v -> launch(app));
+                row.setOnLongClickListener(v -> {
+                    appMenu(app, true);
+                    return true;
+                });
+            }
+            pinned.addView(row, new LinearLayout.LayoutParams(-1, dp(48)));
+        }
+    }
+
+    private void togglePin(App app) {
+        if (pins == null) return;
+        String message;
+        if (pins.has(app.id)) {
+            pins.remove(app.id);
+            message = "Unpinned " + app.label;
+        } else if (pins.add(app.id)) {
+            message = "Pinned " + app.label;
+        } else {
+            message = "Home is full: unpin an app first";
+        }
+        savePins();
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    }
+
+    private void savePins() {
+        prefs.edit().putString("pins", pins.save()).apply();
+        drawPins();
+    }
+
+    private void launch(App app) {
+        hideKeyboard();
+        try {
+            launcher.startMainActivity(app.component, app.user, null, null);
+            MediaAccess.opened(this, app.sender());
+            counts.edit().putInt(app.id, app.launches() + 1).apply();
+        } catch (ActivityNotFoundException | SecurityException e) {
+            Toast.makeText(this, "Cannot open " + app.label + ": " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void resetDrawers() {
+        hideKeyboard();
+        if (web != null) {
+            web.setText("");
+            web.clearFocus();
+        }
+        for (Drawer d : new Drawer[] {personal, work}) {
+            if (d.search == null) continue;
+            d.search.setText(""); // also re-sorts, so "most used" is current
+            d.search.clearFocus();
+            d.list.setSelection(0);
+        }
+    }
+
+    /** Ready to type as soon as a page with a text field is on screen. */
+    private void openKeyboard(EditText field) {
+        field.post(() -> {
+            // the swipe may already have gone back by now
+            if (pager.page() == home() && space(home()).kind.equals(Layout.BLANK)) return;
+            field.requestFocus();
+            ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
+                    .showSoftInput(field, InputMethodManager.SHOW_IMPLICIT);
+        });
+    }
+
+    private void hideKeyboard() {
+        ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE))
+                .hideSoftInputFromWindow(pager.getWindowToken(), 0);
+    }
+
+    private void drawDots(int page) {
+        boolean plain = space(page).kind.equals(Layout.BLANK);
+        dots.setBackgroundColor(plain ? 0 : theme.scrim());
+        if (tray != null) tray.setBackgroundColor(plain ? 0 : theme.scrim());
+        below.setBackgroundColor(plain ? 0 : theme.scrim());
+        StringBuilder s = new StringBuilder();
+        for (int i = 0; i < pager.getChildCount(); i++) {
+            if (i > 0) s.append("  ");
+            s.append(i == page ? "\u25cf" : "\u25cb");
+        }
+        dots.setText(s);
+    }
+
+    private LinearLayout column() {
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        // keeps the search field from grabbing focus (and the keyboard) on start
+        v.setFocusableInTouchMode(true);
+        // or a Back or arrow key leaves a grey wash over the whole screen
+        if (Build.VERSION.SDK_INT >= 26) v.setDefaultFocusHighlightEnabled(false);
+        return v;
+    }
+
+    private TextView text(String s, int sp, int color) {
+        TextView v = new TextView(this);
+        v.setText(s);
+        v.setTextSize(sp);
+        v.setTextColor(color);
+        v.setTypeface(theme.mono);
+        theme.style(v);
+        return v;
+    }
+
+    private TextView row() {
+        TextView v = text("", 18, theme.fg);
+        v.setSingleLine(true);
+        v.setEllipsize(TextUtils.TruncateAt.END);
+        v.setGravity(Gravity.CENTER_VERTICAL);
+        v.setPadding(dp(24), 0, dp(24), 0);
+        v.setMinHeight(dp(48));
+        return v;
+    }
+
+    private TextClock clock(String h24, String h12, int sp, int color) {
+        TextClock v = new TextClock(this);
+        v.setFormat24Hour(h24);
+        v.setFormat12Hour(h12);
+        v.setTextSize(sp);
+        v.setTextColor(color);
+        v.setTypeface(theme.mono);
+        theme.style(v);
+        v.setGravity(Gravity.CENTER);
+        return v;
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+}

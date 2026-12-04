@@ -1,4 +1,4 @@
-package dev.bspwn.launcher;
+package dev.intuitile.launcher;
 
 public class PendingTest {
     static void check(boolean ok, String what) { if (!ok) throw new AssertionError(what); }

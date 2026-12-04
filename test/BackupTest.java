@@ -1,4 +1,4 @@
-package dev.bspwn.launcher;
+package dev.intuitile.launcher;
 
 public class BackupTest {
     static void check(boolean ok, String what) { if (!ok) throw new AssertionError(what); }
@@ -20,6 +20,8 @@ public class BackupTest {
         check(b.entries.get(0).value.equals(layout), "tabs and newlines survive");
         check(b.entries.get(1).value.equals("back\\slash"), "backslash survives");
         check(Backup.parse("something else") == null, "not a backup");
+        check(Backup.HEADER.equals("intuitile-backup 1"), "new header");
+        check(Backup.parse("bspwn-launcher-backup 1\nui\tclock\tz\ttrue\n").entries.size() == 1, "old files");
         check(ok("ui", "shade", "i", "90") && !ok("ui", "shade", "i", "91"), "shade range");
         check(ok("ui", "engine", "s", "app:com.example.ai") && !ok("ui", "engine", "s", "http://x"), "engine");
         check(!ok("ui", "clock", "s", "true") && !ok("pending", "list", "s", "x"), "types and files");

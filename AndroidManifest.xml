@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="dev.bspwn.launcher" android:versionCode="24" android:versionName="1.23">
+    package="dev.intuitile.launcher" android:versionCode="25" android:versionName="1.24">
     <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -27,7 +27,7 @@
             <action android:name="android.media.action.STILL_IMAGE_CAMERA" />
         </intent>
     </queries>
-    <application android:label="bspwn-launcher" android:icon="@drawable/icon"
+    <application android:label="intuitile-launcher" android:icon="@drawable/icon"
         android:theme="@style/T" android:allowBackup="false">
         <activity android:name=".Main" android:exported="true" android:launchMode="singleTask"
             android:stateNotNeeded="true" android:screenOrientation="portrait"
@@ -42,14 +42,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <service android:name=".MediaAccess" android:label="bspwn-launcher media and notifications"
+        <service android:name=".MediaAccess" android:label="intuitile-launcher media and notifications"
             android:exported="true"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
-        <service android:name=".LockService" android:label="bspwn-launcher double tap lock"
+        <service android:name=".LockService" android:label="intuitile-launcher double tap lock"
             android:exported="true"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>

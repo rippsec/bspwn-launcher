@@ -1,6 +1,9 @@
-# bspwn-launcher
+# intuitile
 
-A minimal, text-only Android home screen in the colours of the [bspwn](https://github.com/rippsec/bspwn) desktop.
+**intuitile-launcher**: intuitive + TUI + tile. Inspired by the [bspwn](https://github.com/rippsec/bspwn) desktop;
+it is not related to the `bspwm` window manager.
+
+A minimal, text-only Android home screen.
 Plain Java, no libraries, no background work of its own. Android 5.0 or newer.
 
 - **Spaces:** the screens you swipe between. Add blank ones, rename, reorder or delete them and pick which is
@@ -70,7 +73,7 @@ Needs JDK 17+, `zip`, and an Android SDK with `platforms;android-35` and `build-
 (set `ANDROID_HOME` to its location; `JAVA_HOME` is used when set).
 
 ```sh
-./build.sh            # build/bspwn-launcher.apk
+./build.sh            # build/intuitile-launcher.apk
 ./build.sh install    # build and install over adb
 ```
 
