@@ -1,0 +1,71 @@
+# Roadmap
+
+Plan only: nothing here is built yet. Effort: **S** a few hours of work, **M** about a day, **L** several days.
+
+## What constrains the plan
+
+- The app is plain Java with no libraries and no Gradle (about 6,800 lines, APK about 350 KB). It stays that
+  way: no Kotlin, AndroidX or `RecyclerView`. `ListView` and custom views cover the needs below.
+- A launcher cannot tile, stack or focus **other apps'** windows. Tiling is possible only for what the
+  launcher draws itself (widgets in a space).
+- `Main.java` is about 1,700 lines and should be split before large features are added.
+
+## Already there
+
+Android widgets (`AppWidgetHost`), spaces, gaps as widgets, hold-to-resize and reorder, sketch notebook,
+status line in fullscreen mode, backup and restore.
+
+## Phase 1: fix and tidy
+
+| Item | Approach | Challenge | Effort |
+|---|---|---|---|
+| Split `Main.java` | `Drawers`, `Spaces`, `AppMenu`, `Notifications` classes; no behaviour change | Check every screen afterwards | M |
+| Menu fixes | One back stack in `Tui`, so *back* and the system Back key always return one level | List of broken menus needed | M |
+| Settings organisation | Full screen list instead of a small window, fixed sections, a search box over all entries (one table: name, section, action) | Settings rebuild the screen on change | M |
+| Hold a widget: its settings too | Add a per-widget section to the hold panel: media (button style, parts), clock (format, seconds), status (order, weather place), sketch | Keep the panel short | S |
+| Bottom transparency | Reproduce from a screenshot, then fix in the insets and shade code | Needs the exact screen | S |
+| Status line position | Option: under Android's status bar instead of replacing it | Notch height differs per phone | S |
+| Animations off by default | Pager snaps instantly; dialog window animations removed; setting to turn on | Swiping must still follow the finger | S |
+| Focus mode | A toggle (hold menu, optionally double tap) that shows only clock and status line; swiping disabled | An obvious way out | S |
+| Scrollable pinned box | Remove the limit of 6; fixed height with its own scrolling, height set from the hold panel | Scroll inside a scrolling page | S |
+| Clock: seconds, next alarm | `TextClock` format `HH:mm:ss`; `AlarmManager.getNextAlarmClock()` (no permission) | Seconds redraw every second, so off by default | S |
+| World clock | `TextClock.setTimeZone`, pick zones from a searchable list | | S |
+
+## Phase 2: window look (bspwm and retro)
+
+| Item | Approach | Challenge | Effort |
+|---|---|---|---|
+| Gaps and border width | Two settings (dp) used by every box through `Theme.widgetBox()` and page padding | Replace the fixed 12 and 32 dp | S |
+| App list as a window | The drawer inside a bordered box with the configured margins | Less room when the keyboard is open | S |
+| Unicode borders | A `Drawable` that draws box characters (`┌─┐│└┘`, double, `+---+`) to fit any size | **Bundled fonts lack U+2500-259F**: add the range and draw borders with one font | M |
+| ASCII art frames and dividers | A few styles drawn for this project | Art on asciiart.eu has its own authors: do not copy it into this repository without permission | M |
+| Frutiger Aero theme | Gradients, gloss highlight, rounded boxes, as a theme style with static drawing | Real blur needs Android 12 and costs performance: leave it out | M |
+| Live wallpapers | `FLAG_SHOW_WALLPAPER` and the system's live wallpaper chooser | Battery use depends on the wallpaper; shade and pywal colours will not apply | S |
+
+## Phase 3: widgets and apps
+
+| Item | Approach | Challenge | Effort |
+|---|---|---|---|
+| Same widget in several spaces | Layout names get an instance suffix; widgets become objects with their own start and stop | Largest refactor: today each widget is a single field | L |
+| Categories in the app list | `ApplicationInfo.category`, plus a manual choice per app | Many apps declare no category | M |
+| Sort by screen time | `UsageStatsManager`, needs *usage access* granted by the user | Sensitive permission: optional, never exported | M |
+| History widget | Recent and most used from the same data; score = sum of `exp(-age / half life)` over launches | Without usage access, only launches from here are known | M |
+| Gallery widget | A few recent pictures, tap to open | Needs photo access, or the user picks a folder | M |
+| File widget | Browse one folder chosen with `ACTION_OPEN_DOCUMENT_TREE` | Avoid the all-files permission | M |
+| Security widgets | VPN on or off (`NetworkCapabilities.TRANSPORT_VPN`), private DNS name, buttons that open chosen security apps | A launcher cannot edit the hosts file (needs root) or truly lock apps | M |
+| Hidden apps ("vault") | Hide chosen apps from lists and search | This is hiding, not protection; use Android's private space or a work profile for that | S |
+
+## Phase 4: tiling inside a space
+
+A space becomes a binary tree, as in bspwm: each node splits horizontally or vertically with a ratio, each
+leaf holds a widget. Hold a widget to split, swap, rotate, resize the ratio or focus it full screen. The
+current single column is the simplest such tree, so existing layouts convert. Depends on phase 3 instances. **L**
+
+## Performance, checked in every phase
+
+Measure before and after: cold start, memory, APK size. Nothing runs while the launcher is hidden. Seconds,
+live wallpaper, gradients and animations are opt-in.
+
+## Library choices
+
+None needed. The colour wheel, pager and widgets are already written here.
