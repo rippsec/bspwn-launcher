@@ -19,6 +19,8 @@ Plain Java, no libraries, no background work of its own. Android 5.0 or newer.
 - **Double tap** on empty space of the home or search page turns the screen off (Android 9+). It needs the
   launcher's accessibility service, which receives no events and cannot read the screen. Note that some banking
   apps object to any enabled accessibility service.
+- **Brightness and volume sliders** (off by default, under widgets). Brightness needs "modify system settings"
+  and switches adaptive brightness off when used.
 - **Lines & frames:** frames around the home widgets and pinned apps, and lines between apps, each optional.
 - **Swipe left:** every app, alphabetical, with the keyboard ready. Type to filter; the keyboard's Go key opens the first match.
 - **Long-press:** a text menu to pin, unpin, rename, open app info or uninstall (Android asks to confirm); pinned apps can also be moved up and down.
@@ -47,6 +49,7 @@ Plain Java, no libraries, no background work of its own. Android 5.0 or newer.
 |---|---|---|
 | Notification access | media controls and notification marks; never reads notification text | optional |
 | Accessibility service | locking the screen on double tap, nothing else | optional |
+| Modify system settings | the brightness slider only | optional |
 | Approximate location | local weather, rounded to about 10 km before it is sent | optional |
 | Internet | the weather lookup, nothing else | |
 | Network state | the Wi-Fi or mobile icon in fullscreen mode | |

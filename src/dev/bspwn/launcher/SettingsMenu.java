@@ -102,6 +102,7 @@ final class SettingsMenu {
         w.item("wallpaper >", () -> open(wallpaper()));
         w.item("lines & frames >", () -> open(lines()));
         w.item("all settings >", () -> open(main()));
+        w.item("font >", () -> open(choose("font", "Font", Theme.FONTS)));
         w.item("[ close ]", () -> {});
         return w.show();
     }
@@ -454,6 +455,7 @@ final class SettingsMenu {
 
     private Dialog widgets() {
         Tui w = new Tui(activity, activity.theme, "Widgets");
+        toggle(w, "sliders", "brightness & volume", false, "widgets");
         for (String[] widget : WIDGETS) {
             boolean on = activity.theme.on(widget[0]);
             w.item((on ? "[x] " : "[ ] ") + widget[1], () -> {

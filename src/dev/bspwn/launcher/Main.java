@@ -135,6 +135,7 @@ public final class Main extends Activity {
     private StatusRow status;
     private Pager pager;
     private LinearLayout pinned;
+    private Sliders sliders;
     /** The home page's position: 1 when the web search page is before it. */
     private int home;
     private EditText web;
@@ -332,6 +333,7 @@ public final class Main extends Activity {
     @Override protected void onStart() {
         super.onStart();
         if (status != null) status.start();
+        if (sliders != null) sliders.start();
         if (tray != null) tray.start();
         if (media != null) media.start();
         MediaAccess.watcher = () -> runOnUiThread(this::remark);
@@ -345,6 +347,7 @@ public final class Main extends Activity {
     @Override protected void onStop() {
         super.onStop();
         if (status != null) status.stop();
+        if (sliders != null) sliders.stop();
         if (tray != null) tray.stop();
         if (media != null) media.stop();
         MediaAccess.watcher = null;
@@ -379,6 +382,14 @@ public final class Main extends Activity {
             top.topMargin = dp(20);
             page.addView(homeNotices, top);
         }
+        sliders = null;
+        if (theme.prefs.getBoolean("sliders", false)) {
+            sliders = new Sliders(this, theme);
+            sliders.setBackground(theme.widgetBox());
+            LinearLayout.LayoutParams top = new LinearLayout.LayoutParams(-1, -2);
+            top.topMargin = dp(12);
+            page.addView(sliders, top);
+        }
         page.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout time = new LinearLayout(this);
         time.setOrientation(LinearLayout.VERTICAL);
@@ -404,7 +415,7 @@ public final class Main extends Activity {
             media.setPadding(dp(8), 0, dp(8), 0);
             page.addView(media, below);
         }
-        page.addView(new View(this), new LinearLayout.LayoutParams(-1, dp(32)));
+        page.addView(new View(this), new LinearLayout.LayoutParams(-1, dp(12)));
         pinned = column();
         pinned.setShowDividers(theme.prefs.getBoolean("pinnedLines", true)
                 ? LinearLayout.SHOW_DIVIDER_MIDDLE : LinearLayout.SHOW_DIVIDER_NONE);
