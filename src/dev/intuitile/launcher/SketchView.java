@@ -17,6 +17,12 @@ final class SketchView extends View {
     int colour;
     float width = 0.006f;
     Runnable changed;
+
+    /** The icon-font symbol of a drawing tool, in the order of Drawing.TOOLS. */
+    static String icon(String tool) {
+        int[] glyphs = {984043, 984414, 984931, 983132, 983550};
+        return Format.glyph(glyphs[java.util.Arrays.asList(Drawing.TOOLS).indexOf(tool)]);
+    }
     private Drawing.Stroke current;
     /** Once a real stylus was seen, fingers and the palm no longer draw. */
     private boolean stylus;

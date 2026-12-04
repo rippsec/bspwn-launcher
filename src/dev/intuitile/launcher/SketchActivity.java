@@ -23,12 +23,12 @@ import java.io.OutputStream;
 /** The full screen sketch pad. The sketch is kept as it is drawn. */
 public final class SketchActivity extends Activity {
     private static final int EXPORT = 1;
-    private static final String[] SIZES = {"thin", "medium", "thick"};
+    private static final String[] SIZES = {"S", "M", "L"};
     private static final float[] WIDTHS = {0.004f, 0.008f, 0.016f};
 
     private Theme theme;
     private SketchView pad;
-    private TextView toolButton, sizeButton, colourButton;
+    private TextView toolButton, eraserButton, sizeButton, colourButton;
     private int size = 1, colour;
 
     private static File file(Context c) {
@@ -75,21 +75,33 @@ public final class SketchActivity extends Activity {
         pad.changed = this::save;
 
         LinearLayout tools = bar();
-        toolButton = button(tools, pad.tool, v -> {
-            for (int i = 0; i < Drawing.TOOLS.length; i++) {
-                if (Drawing.TOOLS[i].equals(pad.tool)) {
-                    pad.tool = Drawing.TOOLS[(i + 1) % Drawing.TOOLS.length];
-                    break;
-                }
+        String[] shape = {Drawing.PEN};
+        Runnable picked = () -> {
+            boolean erasing = pad.tool.equals(Drawing.ERASE);
+            toolButton.setText(SketchView.icon(shape[0]));
+            toolButton.setContentDescription("Drawing tool: " + shape[0]);
+            theme.mark(toolButton, !erasing);
+            theme.mark(eraserButton, erasing);
+        };
+        toolButton = button(tools, SketchView.icon(Drawing.PEN), "Drawing tool", v -> {
+            if (!pad.tool.equals(Drawing.ERASE)) {
+                int at = java.util.Arrays.asList(Drawing.TOOLS).indexOf(shape[0]);
+                shape[0] = Drawing.TOOLS[(at + 1) % (Drawing.TOOLS.length - 1)];
             }
-            toolButton.setText(pad.tool);
+            pad.tool = shape[0];
+            picked.run();
         });
-        sizeButton = button(tools, SIZES[size], v -> {
+        eraserButton = button(tools, SketchView.icon(Drawing.ERASE), "Eraser", v -> {
+            pad.tool = Drawing.ERASE;
+            picked.run();
+        });
+        picked.run();
+        sizeButton = button(tools, Format.glyph(984521) + " " + SIZES[size], "Line thickness", v -> {
             size = (size + 1) % SIZES.length;
             pad.width = WIDTHS[size];
-            sizeButton.setText(SIZES[size]);
+            sizeButton.setText(Format.glyph(984521) + " " + SIZES[size]);
         });
-        colourButton = button(tools, "colour", v -> {
+        colourButton = button(tools, Format.glyph(984024), "Colour", v -> {
             int[] choice = {theme.fg, theme.accent, 0xffff5f5f, 0xff5fd75f, 0xff5fafff, 0xffffd75f};
             colour = (colour + 1) % choice.length;
             pad.colour = choice[colour];
@@ -105,16 +117,16 @@ public final class SketchActivity extends Activity {
         root.addView(under, new LinearLayout.LayoutParams(-1, theme.dp(1)));
 
         LinearLayout actions = bar();
-        button(actions, "undo", v -> change(pad.drawing::undo));
-        button(actions, "redo", v -> change(pad.drawing::redo));
-        button(actions, "clear", v -> new Tui(this, theme, "Clear the sketch?")
+        button(actions, Format.glyph(984396), "Undo", v -> change(pad.drawing::undo));
+        button(actions, Format.glyph(984142), "Redo", v -> change(pad.drawing::redo));
+        button(actions, Format.glyph(983476), "Clear", v -> new Tui(this, theme, "Clear the sketch?")
                 .item("yes, clear it", () -> change(() -> {
                     while (!pad.drawing.strokes.isEmpty()) pad.drawing.undo();
                 }))
                 .item("cancel", () -> {})
                 .show());
-        button(actions, "save png", v -> export());
-        button(actions, "done", v -> finish());
+        button(actions, Format.glyph(983443), "Save PNG", v -> export());
+        button(actions, Format.glyph(983340), "Done", v -> finish());
         root.addView(actions);
         setContentView(root);
     }
@@ -157,11 +169,13 @@ public final class SketchActivity extends Activity {
         return v;
     }
 
-    private TextView button(LinearLayout bar, String text, View.OnClickListener action) {
+    private TextView button(LinearLayout bar, String text, String description,
+            View.OnClickListener action) {
         TextView v = new TextView(this);
         v.setText(text);
-        v.setTypeface(theme.mono);
-        v.setTextSize(14);
+        v.setTypeface(theme.icons);
+        v.setContentDescription(description);
+        v.setTextSize(20);
         v.setTextColor(theme.fg);
         v.setGravity(Gravity.CENTER);
         v.setBackground(theme.pressable());

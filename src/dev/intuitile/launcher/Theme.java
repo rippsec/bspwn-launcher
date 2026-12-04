@@ -90,6 +90,12 @@ final class Theme {
         return s;
     }
 
+    /** Shows which of two tools is active: inverted, whatever the colours are. */
+    void mark(TextView button, boolean active) {
+        button.setTextColor(active ? bg : fg);
+        button.setBackground(active ? new ColorDrawable(fg) : pressable());
+    }
+
     String name() {
         return prefs.getString("theme", Palette.NAMES[0]);
     }

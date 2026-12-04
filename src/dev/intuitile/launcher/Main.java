@@ -287,6 +287,10 @@ public final class Main extends Activity {
         return pager.indexOfChild(homeView);
     }
 
+    boolean onBlankSpace() {
+        return space(pager.page()).kind.equals(Layout.BLANK);
+    }
+
     /** The name of the space on screen. */
     String currentSpace() {
         return space(pager.page()).name;
@@ -562,20 +566,39 @@ public final class Main extends Activity {
         pad.setContentDescription("Sketch");
 
         LinearLayout tools = new LinearLayout(this);
-        TextView tool = tool(tools, pad.tool, "Tool");
+        // the shape button cycles through what draws; the eraser has its own
+        String[] shape = {Drawing.PEN};
+        TextView tool = tool(tools, SketchView.icon(Drawing.PEN), "Drawing tool: pen");
+        TextView eraser = tool(tools, SketchView.icon(Drawing.ERASE), "Eraser");
+        Runnable picked = () -> {
+            boolean erasing = pad.tool.equals(Drawing.ERASE);
+            tool.setText(SketchView.icon(shape[0]));
+            tool.setContentDescription("Drawing tool: " + shape[0]);
+            theme.mark(tool, !erasing);
+            theme.mark(eraser, erasing);
+        };
         tool.setOnClickListener(v -> {
-            int at = java.util.Arrays.asList(Drawing.TOOLS).indexOf(pad.tool);
-            pad.tool = Drawing.TOOLS[(at + 1) % Drawing.TOOLS.length];
-            tool.setText(pad.tool);
+            // coming from the eraser only returns to the shape; otherwise the next one
+            if (!pad.tool.equals(Drawing.ERASE)) {
+                int at = java.util.Arrays.asList(Drawing.TOOLS).indexOf(shape[0]);
+                shape[0] = Drawing.TOOLS[(at + 1) % (Drawing.TOOLS.length - 1)];
+            }
+            pad.tool = shape[0];
+            picked.run();
         });
-        tool(tools, "undo", "Undo").setOnClickListener(v -> {
+        eraser.setOnClickListener(v -> {
+            pad.tool = Drawing.ERASE;
+            picked.run();
+        });
+        picked.run();
+        tool(tools, Format.glyph(984396), "Undo").setOnClickListener(v -> {
             pad.drawing.undo();
             pad.invalidate();
             pad.changed.run();
         });
         LinearLayout.LayoutParams canvas = new LinearLayout.LayoutParams(-1, sketchHeight());
-        TextView smaller = tool(tools, "-", "Smaller");
-        TextView larger = tool(tools, "+", "Larger");
+        TextView smaller = tool(tools, Format.glyph(983924), "Smaller");
+        TextView larger = tool(tools, Format.glyph(984085), "Larger");
         View.OnClickListener resize = v -> {
             int height = sketchHeight() + dp(v == larger ? 50 : -50);
             int most = getResources().getDisplayMetrics().heightPixels - dp(200);
@@ -586,7 +609,7 @@ public final class Main extends Activity {
         };
         smaller.setOnClickListener(resize);
         larger.setOnClickListener(resize);
-        tool(tools, "\u2922", "Full screen").setOnClickListener(v -> {
+        tool(tools, Format.glyph(983699), "Full screen").setOnClickListener(v -> {
             stay = true;
             startActivity(new Intent(this, SketchActivity.class));
         });
@@ -603,7 +626,8 @@ public final class Main extends Activity {
     }
 
     private TextView tool(LinearLayout bar, String label, String description) {
-        TextView v = text(label, 15, theme.fg);
+        TextView v = text(label, 20, theme.fg);
+        v.setTypeface(theme.icons);
         v.setGravity(Gravity.CENTER);
         v.setBackground(theme.pressable());
         v.setContentDescription(description);

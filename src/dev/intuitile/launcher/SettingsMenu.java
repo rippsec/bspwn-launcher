@@ -29,10 +29,10 @@ final class SettingsMenu {
         this.activity = activity;
     }
 
-    /** Sections that open one at a time, six rows on screen. */
+    /** Sections that open one at a time, seven rows on screen. */
     Dialog main() {
         Theme t = activity.theme;
-        Tui w = new Tui(activity, t, "Settings").limit(6);
+        Tui w = new Tui(activity, t, "Settings").limit(7);
         String open = t.prefs.getString("section", "");
 
         if (section(w, open, "look")) {
@@ -87,6 +87,8 @@ final class SettingsMenu {
             w.item("export settings >", () -> file(Intent.ACTION_CREATE_DOCUMENT, EXPORT));
             w.item("import settings >", () -> file(Intent.ACTION_OPEN_DOCUMENT, IMPORT));
         }
+        // back to the menu of a long press, which only blank spaces have
+        if (activity.onBlankSpace()) w.item("[ back ]", () -> open(home()));
         w.item("[ close ]", () -> {});
         return w.show();
     }
@@ -151,6 +153,7 @@ final class SettingsMenu {
         w.item("widgets here >", () -> open(widgetsOf(here)));
         w.item("new space >", () -> open(newSpace()));
         w.item("spaces >", () -> open(spaces()));
+        w.item("remove this space >", () -> open(confirmRemove(here)));
         w.item("wallpaper >", () -> open(wallpaper()));
         w.item("lines & frames >", () -> open(lines()));
         w.item("all settings >", () -> open(main()));
@@ -237,11 +240,20 @@ final class SettingsMenu {
                 save(l, "spaces", name);
             });
         }
-        w.item("[x] delete", () -> {
-            if (l.remove(name)) save(l, "spaces", l.home());
+        w.item("[x] delete", () -> open(confirmRemove(name)));
+        w.item("< back", () -> open(spaces()));
+        return w.show();
+    }
+
+    private Dialog confirmRemove(String name) {
+        Tui w = new Tui(activity, activity.theme, "Remove " + name + "?");
+        w.note("Its widgets can be added again elsewhere.");
+        w.item("yes, remove it", () -> {
+            Layout l = layout();
+            if (l.remove(name)) save(l, null, l.home());
             else toast("Keep at least one blank space");
         });
-        w.item("< back", () -> open(spaces()));
+        w.item("no", () -> {});
         return w.show();
     }
 
