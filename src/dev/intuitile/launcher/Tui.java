@@ -36,6 +36,7 @@ final class Tui {
     private final LinearLayout rows;
     private final ScrollView scroll;
     private int visible;
+    private boolean bottom;
 
     Tui(Context c, Theme theme, String title) {
         context = c;
@@ -181,12 +182,23 @@ final class Tui {
         return this;
     }
 
+    /** Sits at the bottom of the screen and leaves the rest unshaded. */
+    Tui atBottom() {
+        bottom = true;
+        return this;
+    }
+
     Dialog show() {
         dialog.show();
         Window w = dialog.getWindow();
         w.setBackgroundDrawable(new ColorDrawable(0));
         WindowManager.LayoutParams p = w.getAttributes();
         p.width = Math.round(context.getResources().getDisplayMetrics().widthPixels * 0.84f);
+        if (bottom) {
+            p.gravity = Gravity.BOTTOM;
+            p.y = theme.dp(24);
+            w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        }
         w.setAttributes(p);
         return dialog;
     }

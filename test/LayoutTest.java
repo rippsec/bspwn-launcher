@@ -44,6 +44,11 @@ public class LayoutTest {
         check(w.find("h").widgets.size() == 3, "other apps' widgets");
         w.replace("pending:a.b/a.b.C", "android:9");
         check(w.find("h").widgets.get(0).equals("android:9"), "replace");
+        check(w.newGap().equals("gap:1"), "first gap");
+        w.put(w.newGap(), "h");
+        w.put(w.newGap(), "h");
+        check(w.where("gap:2") != null && w.newGap().equals("gap:3"), "several gaps");
+        check(Layout.parse(w.text()).text().equals(w.text()), "gaps are saved");
         System.out.println("LayoutTest ok");
     }
 }

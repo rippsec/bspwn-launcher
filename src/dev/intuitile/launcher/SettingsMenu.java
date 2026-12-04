@@ -295,6 +295,11 @@ final class SettingsMenu {
             w.exact("[x] " + activity.widgets().label(widget) + " >", () -> open(other(name, widget)));
         }
         w.item("[+] android widget >", () -> activity.widgets().choose(name));
+        w.item("[+] gap", () -> {
+            Layout now = layout();
+            now.put(now.newGap(), name);
+            save(now, "widgets:" + name, name);
+        });
         if (s.widgets.size() > 1) w.item("order >", () -> open(order(name)));
         w.item("[ done ]", () -> {});
         return w.show();

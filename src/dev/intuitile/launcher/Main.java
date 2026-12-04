@@ -34,6 +34,7 @@ import android.text.InputType;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.Log;
+import android.util.TypedValue;
 import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -454,7 +455,7 @@ public final class Main extends Activity {
     /** A blank space filled with its widgets, in order. */
     private View widgetPage(Layout.Space space) {
         LinearLayout page = column();
-        page.setPadding(dp(32), 0, dp(32), 0);
+        page.setPadding(dp(32), dp(12), dp(32), dp(12));
         // a long press on empty space: rows and buttons keep their own
         page.setOnLongClickListener(v -> {
             new SettingsMenu(this).show("home");
@@ -462,18 +463,14 @@ public final class Main extends Activity {
         });
         doubleTapLocks(page);
 
-        // notifications and sliders listed first stay at the top; the rest is centred
-        int top = 0;
-        while (top < space.widgets.size() && (space.widgets.get(top).equals("notices")
-                || space.widgets.get(top).equals("sliders"))) {
-            add(page, space.widgets.get(top), dp(top == 0 ? 20 : 12));
-            top++;
+        // one even gap between neighbours; the whole column sits in the middle
+        page.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
+        for (String name : space.widgets) {
+            View box = holdable(space.name, name);
+            page.addView(box, new LinearLayout.LayoutParams(-1, -2));
         }
         page.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
-        for (int i = top; i < space.widgets.size(); i++) {
-            add(page, space.widgets.get(i), i == top ? 0 : dp(12));
-        }
-        page.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
+        spaceOut(page);
         if (space.widgets.isEmpty()) {
             TextView hint = text("hold to add widgets", 14, theme.dim);
             hint.setGravity(Gravity.CENTER);
@@ -487,11 +484,136 @@ public final class Main extends Activity {
         return scroll;
     }
 
-    private void add(LinearLayout page, String widget, int gap) {
-        View view = widget(widget);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-        p.topMargin = gap;
-        page.addView(view, p);
+    /** The widgets sit between the two flexible spacers. */
+    private void spaceOut(LinearLayout page) {
+        int first = -1;
+        for (int i = 0; i < page.getChildCount(); i++) {
+            if (!(page.getChildAt(i) instanceof HoldBox)) continue;
+            if (first < 0) first = i;
+            LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) page.getChildAt(i).getLayoutParams();
+            p.topMargin = i == first ? 0 : dp(12);
+            page.getChildAt(i).setLayoutParams(p);
+        }
+    }
+
+    /** A widget that opens its size and order panel when held. */
+    private HoldBox holdable(String space, String name) {
+        HoldBox[] box = new HoldBox[1];
+        box[0] = new HoldBox(this, new HoldBox.Hold() {
+            @Override public boolean wanted(float y) {
+                // pinned apps have their own menu; an unlocked sketch is for drawing
+                if (name.equals("pinned")) return false;
+                return !name.equals("sketch") || theme.prefs.getBoolean("sketchLocked", true)
+                        || y < dp(80);
+            }
+            @Override public void held() {
+                widgetMenu(box[0], name);
+            }
+        });
+        box[0].setTag(name);
+        View view = widget(name);
+        if (view.getLayoutParams() == null) view.setLayoutParams(new FrameLayout.LayoutParams(-1, -2));
+        box[0].addView(view);
+        // pinned rows size themselves in drawPins
+        if (!sizedByHeight(name) && !name.equals("pinned")) scale(view, factor(name));
+        return box[0];
+    }
+
+    private static boolean sizedByHeight(String name) {
+        return name.equals("sketch") || name.startsWith("gap:") || name.startsWith("android:");
+    }
+
+    private float factor(String name) {
+        return 1 + 0.1f * theme.prefs.getInt("size:" + name, 0);
+    }
+
+    /** Grows or shrinks text and fixed sizes of a built widget. Hairlines stay. */
+    private void scale(View v, float by) {
+        if (by == 1) return;
+        if (v instanceof TextView) {
+            TextView text = (TextView) v;
+            text.setTextSize(TypedValue.COMPLEX_UNIT_PX, text.getTextSize() * by);
+            text.setMinHeight(Math.round(text.getMinHeight() * by));
+            text.setMinWidth(Math.round(text.getMinWidth() * by));
+        }
+        ViewGroup.LayoutParams p = v.getLayoutParams();
+        if (p != null) {
+            if (p.height > dp(2)) p.height = Math.round(p.height * by);
+            if (p.width > dp(2)) p.width = Math.round(p.width * by);
+            v.setLayoutParams(p);
+        }
+        v.setPadding(v.getPaddingLeft(), Math.round(v.getPaddingTop() * by),
+                v.getPaddingRight(), Math.round(v.getPaddingBottom() * by));
+        if (v instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) v;
+            for (int i = 0; i < group.getChildCount(); i++) scale(group.getChildAt(i), by);
+        }
+    }
+
+    /** One step bigger or smaller, shown at once. */
+    private void step(HoldBox box, String name, int direction) {
+        if (name.startsWith("android:")) {
+            int id = Integer.parseInt(name.substring(8));
+            widgets.resize(id, 40 * direction);
+            View view = ((ViewGroup) box.getChildAt(0)).getChildAt(0);
+            view.getLayoutParams().height = widgets.height(id);
+            view.requestLayout();
+        } else if (name.equals("sketch")) {
+            int most = getResources().getDisplayMetrics().heightPixels - dp(200);
+            int height = Math.max(dp(120), Math.min(most, sketchHeight() + dp(50 * direction)));
+            theme.prefs.edit().putInt("sketchHeight", height).apply();
+            preview.getLayoutParams().height = height;
+            preview.requestLayout();
+        } else if (name.startsWith("gap:")) {
+            int height = Math.max(4, Math.min(480, gapHeight(name) + 12 * direction));
+            theme.prefs.edit().putInt("size:" + name, height).apply();
+            box.getChildAt(0).getLayoutParams().height = dp(height);
+            box.getChildAt(0).requestLayout();
+        } else {
+            float before = factor(name);
+            int now = Math.max(-3, Math.min(8, theme.prefs.getInt("size:" + name, 0) + direction));
+            theme.prefs.edit().putInt("size:" + name, now).apply();
+            if (name.equals("pinned")) drawPins();
+            else scale(box.getChildAt(0), factor(name) / before);
+        }
+    }
+
+    /** In dp. */
+    private int gapHeight(String name) {
+        return theme.prefs.getInt("size:" + name, 24);
+    }
+
+    /** Moves a widget one place and keeps the screen in step with the saved order. */
+    private void shiftOnScreen(HoldBox box, String name, int by) {
+        Layout.Space space = layout.where(name);
+        int at = space.widgets.indexOf(name);
+        if (at + by < 0 || at + by >= space.widgets.size()) return;
+        layout.shift(name, by);
+        theme.prefs.edit().putString("layout", layout.text()).apply();
+        LinearLayout page = (LinearLayout) box.getParent();
+        int index = page.indexOfChild(box);
+        page.removeView(box);
+        page.addView(box, index + by);
+        spaceOut(page);
+    }
+
+    /** At the bottom and without shading, so that the changes can be watched. */
+    private void widgetMenu(HoldBox box, String name) {
+        Layout.Space space = layout.where(name);
+        if (space == null) return;
+        Tui w = new Tui(this, theme, widgets.label(name));
+        w.again("[+] bigger", () -> step(box, name, 1));
+        w.again("[-] smaller", () -> step(box, name, -1));
+        w.again("[^] move up", () -> shiftOnScreen(box, name, -1));
+        w.again("[v] move down", () -> shiftOnScreen(box, name, 1));
+        if (name.equals("status") && theme.on("weather")) w.item("weather place >", this::askPlace);
+        w.item("[x] remove", () -> {
+            layout.take(name);
+            theme.prefs.edit().putString("layout", layout.text()).apply();
+            rebuild(null, space.name);
+        });
+        w.item("[ done ]", () -> rebuild(null, space.name));
+        track(w.atBottom().show());
     }
 
     private View widget(String name) {
@@ -500,6 +622,14 @@ public final class Main extends Activity {
             TextView set = button("set up: " + widgets.label(name));
             set.setOnClickListener(v -> widgets.restore(name, layout.where(name).name));
             return set;
+        }
+        if (name.startsWith("gap:")) {
+            // empty, but it has a size and can be held like any widget
+            View gap = new View(this);
+            gap.setMinimumHeight(0);
+            gap.setLayoutParams(new FrameLayout.LayoutParams(-1, dp(gapHeight(name))));
+            gap.setContentDescription("Gap");
+            return gap;
         }
         switch (name) {
             case "sketch":
@@ -521,11 +651,6 @@ public final class Main extends Activity {
                 time.setPadding(0, dp(4), 0, dp(8));
                 time.setContentDescription("Open the clock app");
                 time.setOnClickListener(v -> openClock());
-                // holding it still opens the home menu, as around it
-                time.setOnLongClickListener(v -> {
-                    new SettingsMenu(this).show("home");
-                    return true;
-                });
                 return time;
             case "status":
                 status = new StatusRow(this, theme);
@@ -1389,6 +1514,10 @@ public final class Main extends Activity {
         hideKeyboard();
         Tui menu = new Tui(this, theme, app.label);
         if (onHome && pins.ids().size() > 1) menu.item("[^] reorder pinned", this::arrangePins);
+        if (onHome && pinned != null && pinned.getParent() instanceof HoldBox) {
+            HoldBox box = (HoldBox) pinned.getParent();
+            menu.item("[=] this widget >", () -> widgetMenu(box, "pinned"));
+        }
         menu.item(pins.has(app.id) ? "[-] unpin" : "[+] pin to home", () -> togglePin(app));
         menu.item("[r] rename", () -> rename(app));
         menu.item("[i] app info", () -> appInfo(app));
@@ -1473,7 +1602,9 @@ public final class Main extends Activity {
                     return true;
                 });
             }
-            pinned.addView(row, new LinearLayout.LayoutParams(-1, dp(48)));
+            row.setTextSize(18 * factor("pinned"));
+            row.setMinHeight(0);
+            pinned.addView(row, new LinearLayout.LayoutParams(-1, Math.round(dp(48) * factor("pinned"))));
         }
     }
 

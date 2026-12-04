@@ -16,7 +16,7 @@ final class Layout {
 
     /** A built in widget, or another app's: placed ("android:7") or still to set up. */
     static boolean known(String widget) {
-        return Arrays.asList(WIDGETS).contains(widget) || widget.matches("android:\\d{1,9}")
+        return Arrays.asList(WIDGETS).contains(widget) || widget.matches("android:\\d{1,9}|gap:\\d{1,3}")
                 || widget.matches("pending:[A-Za-z0-9._$]+/[A-Za-z0-9._$]+");
     }
 
@@ -166,6 +166,13 @@ final class Layout {
 
     void take(String widget) {
         for (Space s : spaces) s.widgets.remove(widget);
+    }
+
+    /** An unused name for another stretch of empty space. */
+    String newGap() {
+        int n = 1;
+        while (where("gap:" + n) != null) n++;
+        return "gap:" + n;
     }
 
     /** Swaps one widget for another in the same position. */

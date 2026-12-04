@@ -55,6 +55,7 @@ final class Backup {
         if (!e.file.equals("ui")) return false;
         if (FLAGS.contains(e.key)) return flag(e);
         if (e.key.matches("colour[0-3]|wallColour")) return e.type.equals("i") && v.matches("-?\\d{1,10}");
+        if (e.key.matches("size:[a-z :0-9]{1,30}")) return e.type.equals("i") && v.matches("-?\\d{1,4}");
         if (e.key.equals("sketchHeight")) return e.type.equals("i") && v.matches("\\d{2,4}");
         if (e.key.equals("shade")) return e.type.equals("i") && v.matches("[1-8]?\\d|90");
         if (!e.type.equals("s")) return false;
