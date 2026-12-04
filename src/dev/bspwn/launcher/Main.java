@@ -131,6 +131,8 @@ public final class Main extends Activity {
     private Pager pager;
     private LinearLayout pinned;
     private Tray tray;
+    /** Fills the space behind the navigation buttons (and the keyboard). */
+    private View below;
     private boolean fullscreen;
     private TextView homeNotices;
     private TextView dots;
@@ -166,18 +168,6 @@ public final class Main extends Activity {
         if (fullscreen) {
             tray = new Tray(this, theme);
             root.addView(tray, new LinearLayout.LayoutParams(-1, dp(32)));
-            // Android does not resize a fullscreen window for the keyboard: do it here
-            root.setOnApplyWindowInsetsListener((v, insets) -> {
-                v.setPadding(0, 0, 0, insets.getSystemWindowInsetBottom());
-                int notch = insets.getStableInsetTop();
-                if (Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
-                    notch = Math.max(notch, insets.getDisplayCutout().getSafeInsetTop());
-                }
-                ViewGroup.LayoutParams size = tray.getLayoutParams();
-                size.height = Math.max(dp(32), notch);
-                tray.setLayoutParams(size);
-                return insets;
-            });
         }
         pager = new Pager(this);
         pager.addView(homePage());
@@ -195,6 +185,23 @@ public final class Main extends Activity {
         dots.setPadding(0, dp(8), 0, dp(12));
         dots.setVisibility(theme.on("dots") ? View.VISIBLE : View.INVISIBLE);
         root.addView(dots);
+        below = new View(this);
+        root.addView(below, new LinearLayout.LayoutParams(-1, 0));
+        // The window reaches under the navigation buttons so the wallpaper does too.
+        // Android then no longer resizes it for the keyboard: both are done here.
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            resize(below, insets.getSystemWindowInsetBottom());
+            // without our own status line, keep clear of Android's
+            v.setPadding(0, tray == null ? insets.getSystemWindowInsetTop() : 0, 0, 0);
+            if (tray != null) {
+                int notch = insets.getStableInsetTop();
+                if (Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
+                    notch = Math.max(notch, insets.getDisplayCutout().getSafeInsetTop());
+                }
+                resize(tray, Math.max(dp(32), notch));
+            }
+            return insets;
+        });
         drawDots(0);
         setContentView(root);
 
@@ -208,12 +215,21 @@ public final class Main extends Activity {
         }
     }
 
+    private static void resize(View v, int height) {
+        ViewGroup.LayoutParams size = v.getLayoutParams();
+        if (size.height == height) return;
+        size.height = height;
+        // not during the insets pass itself, which would ignore the request
+        v.post(() -> v.setLayoutParams(size));
+    }
+
     void paintWindow() {
         Window w = getWindow();
         w.setBackgroundDrawable(Wallpaper.background(this, theme));
         int bars = Wallpaper.file(this).exists() ? theme.bg : Wallpaper.solid(theme);
         w.setStatusBarColor(bars);
-        w.setNavigationBarColor(bars);
+        w.setNavigationBarColor(0);
+        if (Build.VERSION.SDK_INT >= 29) w.setNavigationBarContrastEnforced(false);
         // dark status and navigation icons on a light background
         int flags = 0;
         if (Palette.light(bars)) {
@@ -231,6 +247,7 @@ public final class Main extends Activity {
                 w.setAttributes(p);
             }
         }
+        flags |= View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
         w.getDecorView().setSystemUiVisibility(flags);
     }
 
@@ -1004,6 +1021,7 @@ public final class Main extends Activity {
     private void drawDots(int page) {
         dots.setBackgroundColor(page == 0 ? 0 : theme.scrim());
         if (tray != null) tray.setBackgroundColor(page == 0 ? 0 : theme.scrim());
+        below.setBackgroundColor(page == 0 ? 0 : theme.scrim());
         StringBuilder s = new StringBuilder();
         for (int i = 0; i < pager.getChildCount(); i++) {
             if (i > 0) s.append("  ");
