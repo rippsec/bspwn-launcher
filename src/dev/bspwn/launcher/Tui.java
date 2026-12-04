@@ -27,6 +27,8 @@ final class Tui {
     private final Context context;
     final Dialog dialog;
     private final LinearLayout rows;
+    private final ScrollView scroll;
+    private int visible;
 
     Tui(Context c, Theme theme, String title) {
         context = c;
@@ -50,7 +52,15 @@ final class Tui {
 
         rows = new LinearLayout(c);
         rows.setOrientation(LinearLayout.VERTICAL);
-        ScrollView scroll = new ScrollView(c);
+        scroll = new ScrollView(c) {
+            @Override protected void onMeasure(int width, int height) {
+                if (visible > 0) {
+                    height = MeasureSpec.makeMeasureSpec(Math.min(visible * theme.dp(46),
+                            MeasureSpec.getSize(height)), MeasureSpec.AT_MOST);
+                }
+                super.onMeasure(width, height);
+            }
+        };
         scroll.addView(rows);
         frame.addView(scroll);
         dialog.setContentView(frame);
@@ -106,6 +116,19 @@ final class Tui {
         });
         rows.addView(field, new LinearLayout.LayoutParams(-1, -2));
         return item("[ OK ]", () -> done.done(field.getText().toString().trim()));
+    }
+
+    /** At most this many rows at once; the rest scroll. */
+    Tui limit(int count) {
+        visible = count;
+        return this;
+    }
+
+    /** Scrolls so that the row added last is at the top. */
+    Tui revealLast() {
+        View row = rows.getChildAt(rows.getChildCount() - 1);
+        scroll.post(() -> scroll.scrollTo(0, row.getTop()));
+        return this;
     }
 
     Dialog show() {

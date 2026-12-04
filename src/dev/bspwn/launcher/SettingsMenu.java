@@ -11,6 +11,7 @@ import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 /** The settings windows. Every change is saved at once and the home screen rebuilt. */
 final class SettingsMenu {
@@ -27,43 +28,75 @@ final class SettingsMenu {
         this.activity = activity;
     }
 
+    /** Sections that open one at a time, six rows on screen. */
     Dialog main() {
         Theme t = activity.theme;
-        Tui w = new Tui(activity, t, "Settings");
-        w.item("theme .......... " + shown(t.name()), () -> open(themes()));
-        w.item("colours ........ >", () -> open(colours()));
-        w.item("wallpaper ...... >", () -> open(wallpaper()));
-        w.item("widgets ........ >", () -> open(widgets()));
-        w.item("lines & frames . >", () -> open(lines()));
-        w.item("web search ..... >", () -> open(webSearch()));
-        w.item("arrange ........ >", () -> open(arrange()));
-        String icons = t.prefs.getString("mediaIcons", MEDIA_ICONS[0]);
-        w.item("audio icons .... " + Palette.title(icons), () -> {
-            int next = 0;
-            for (int i = 0; i < MEDIA_ICONS.length; i++) {
-                if (MEDIA_ICONS[i].equals(icons)) next = (i + 1) % MEDIA_ICONS.length;
-            }
-            t.prefs.edit().putString("mediaIcons", MEDIA_ICONS[next]).apply();
-            apply("main");
-        });
-        String appIcons = t.prefs.getString("icons", AppIcons.STYLES[0]);
-        w.item("app icons ...... " + Palette.title(appIcons), () -> open(appIcons()));
-        w.item("font ........... " + Palette.title(t.prefs.getString("font", Theme.FONTS[0])),
-                () -> open(choose("font", "Font", Theme.FONTS)));
-        w.item("text style ..... " + Palette.title(t.prefs.getString("backing", Theme.BACKINGS[0])),
-                () -> open(choose("backing", "Text style", Theme.BACKINGS)));
-        boolean full = t.prefs.getBoolean("fullscreen", false);
-        w.item("fullscreen ..... " + (full ? "On" : "Off"), () -> {
-            t.prefs.edit().putBoolean("fullscreen", !full).apply();
-            apply("main");
-        });
-        String marks = t.prefs.getString("marks", Marks.STYLES[0]);
-        w.item("notif marks .... " + Palette.title(marks), () -> open(marks()));
-        if (!MediaBar.allowed(activity)) {
-            w.item("grant notification access >", () -> activity.startActivity(
-                    new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+        Tui w = new Tui(activity, t, "Settings").limit(6);
+        String open = t.prefs.getString("section", "");
+
+        if (section(w, open, "look")) {
+            w.item("theme .......... " + shown(t.name()), () -> open(themes()));
+            w.item("colours ........ >", () -> open(colours()));
+            w.item("wallpaper ...... >", () -> open(wallpaper()));
+            w.item("font ........... " + Palette.title(t.prefs.getString("font", Theme.FONTS[0])),
+                    () -> open(choose("font", "Font", Theme.FONTS)));
+            w.item("text style ..... " + Palette.title(t.prefs.getString("backing", Theme.BACKINGS[0])),
+                    () -> open(choose("backing", "Text style", Theme.BACKINGS)));
+            w.item("lines & frames . >", () -> open(lines()));
         }
-        if (t.on("weather")) w.item("weather place .. >", activity::askPlace);
+        if (section(w, open, "home screen")) {
+            w.item("widgets ........ >", () -> open(widgets()));
+            w.item("arrange ........ >", () -> open(arrange()));
+            String icons = t.prefs.getString("mediaIcons", MEDIA_ICONS[0]);
+            w.item("audio icons .... " + Palette.title(icons), () -> {
+                int next = 0;
+                for (int i = 0; i < MEDIA_ICONS.length; i++) {
+                    if (MEDIA_ICONS[i].equals(icons)) next = (i + 1) % MEDIA_ICONS.length;
+                }
+                t.prefs.edit().putString("mediaIcons", MEDIA_ICONS[next]).apply();
+                apply("main");
+            });
+            boolean full = t.prefs.getBoolean("fullscreen", false);
+            w.item("fullscreen ..... " + (full ? "On" : "Off"), () -> {
+                t.prefs.edit().putBoolean("fullscreen", !full).apply();
+                apply("main");
+            });
+            if (t.on("weather")) w.item("weather place .. >", activity::askPlace);
+        }
+        if (section(w, open, "apps")) {
+            String appIcons = t.prefs.getString("icons", AppIcons.STYLES[0]);
+            w.item("app icons ...... " + Palette.title(appIcons), () -> open(appIcons()));
+            String marks = t.prefs.getString("marks", Marks.STYLES[0]);
+            w.item("notif marks .... " + Palette.title(marks), () -> open(marks()));
+            if (!MediaBar.allowed(activity)) {
+                w.item("grant notification access >", () -> activity.startActivity(
+                        new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+            }
+        }
+        if (section(w, open, "search")) {
+            w.item("search with .... >", () -> open(webSearch()));
+        }
+        w.item("[ close ]", () -> {});
+        return w.show();
+    }
+
+    /** Adds a section heading and says whether its rows should follow. */
+    private boolean section(Tui w, String open, String name) {
+        boolean is = open.equals(name);
+        w.item((is ? "\u25be " : "\u25b8 ") + Palette.title(name), () -> {
+            activity.theme.prefs.edit().putString("section", is ? "" : name).apply();
+            open(main());
+        });
+        if (is) w.revealLast();
+        return is;
+    }
+
+    /** What a long press on the home screen offers. */
+    Dialog home() {
+        Tui w = new Tui(activity, activity.theme, "Home screen");
+        w.item("wallpaper >", () -> open(wallpaper()));
+        w.item("lines & frames >", () -> open(lines()));
+        w.item("all settings >", () -> open(main()));
         w.item("[ close ]", () -> {});
         return w.show();
     }
@@ -79,12 +112,12 @@ final class SettingsMenu {
     }
 
     private Dialog webSearch() {
-        Tui w = new Tui(activity, activity.theme, "Web search");
+        Tui w = new Tui(activity, activity.theme, "Search with").limit(8);
         toggle(w, "webPage", "search page left of home", true, "web");
         String current = activity.theme.prefs.getString("engine", Web.ENGINES[0]);
-        for (String engine : Web.ENGINES) {
-            w.item((engine.equals(current) ? "(*) " : "( ) ") + engine, () -> {
-                activity.theme.prefs.edit().putString("engine", engine).apply();
+        for (Map.Entry<String, String> target : Targets.all(activity).entrySet()) {
+            w.exact((target.getKey().equals(current) ? "(*) " : "( ) ") + target.getValue(), () -> {
+                activity.theme.prefs.edit().putString("engine", target.getKey()).apply();
                 apply("web");
             });
         }
@@ -434,6 +467,7 @@ final class SettingsMenu {
             case "marks": open(marks()); break;
             case "lines": open(lines()); break;
             case "web": open(webSearch()); break;
+            case "home": open(home()); break;
             case "font": open(choose("font", "Font", Theme.FONTS)); break;
             case "backing": open(choose("backing", "Text style", Theme.BACKINGS)); break;
             case "icons": open(appIcons()); break;

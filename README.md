@@ -12,13 +12,15 @@ Plain Java, no libraries, no background work of its own. Android 5.0 or newer.
   Android requires **notification access** for this (tap the hint on the home screen).
 - **Sorting:** name A-Z or Z-A, newest installed, or most used (counts only launches made from this launcher).
 - **Swipe right:** search the web. What you type opens in your default browser (DuckDuckGo, Google, Brave,
-  Startpage or Bing; an address is opened directly). The page can be turned off.
+  Startpage or Bing; an address is opened directly), or is shared to an installed AI app (Claude, Gemini,
+  ChatGPT and others) or any app you pick. Tap the line under the box to switch. The page can be turned off.
+- **Long press on empty home screen space:** wallpaper, lines and frames, or all settings. Settings are grouped
+  in sections that open one at a time.
 - **Lines & frames:** frames around the home widgets and pinned apps, and lines between apps, each optional.
 - **Swipe left:** every app, alphabetical, with the keyboard ready. Type to filter; the keyboard's Go key opens the first match.
 - **Long-press:** a text menu to pin, unpin, rename, open app info or uninstall (Android asks to confirm); pinned apps can also be moved up and down.
 - **Settings** (gear above the app list): 18 colour themes, a colour wheel or hex codes, saving your own themes, a wallpaper that runs on behind the navigation buttons, colours taken from your wallpaper, six fonts, text styles for readability (box,
-  frame, shadow, glow), wallpaper (a picture with adjustable shade, or a solid colour; also a long press on
-  empty home screen space), which widgets
+  frame, shadow, glow), wallpaper (a picture with adjustable shade, or a solid colour), which widgets
   show, the style of the audio buttons and of the notification marks.
 - **Notifications:** with notification access, a section at the top of each app list, and a line at the top of
   the home screen, show the apps with unread ones. Apps also get a red mark (`*`, `[3]`, `[!]` or off). Swiping a

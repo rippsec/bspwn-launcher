@@ -54,6 +54,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 public final class Main extends Activity {
     private final class App implements Sort.Item {
@@ -359,7 +360,7 @@ public final class Main extends Activity {
         page.setPadding(dp(32), 0, dp(32), 0);
         // a long press on empty space: rows and buttons keep their own
         page.setOnLongClickListener(v -> {
-            new SettingsMenu(this).show("wallpaper");
+            new SettingsMenu(this).show("home");
             return true;
         });
         homeNotices = null;
@@ -429,7 +430,6 @@ public final class Main extends Activity {
         web.setTextSize(20);
         web.setTextColor(theme.fg);
         web.setHintTextColor(theme.fg);
-        web.setHint("Search the web  \u2315");
         web.setBackground(null);
         web.setSingleLine(true);
         web.setPadding(dp(24), dp(18), dp(24), dp(14));
@@ -447,27 +447,51 @@ public final class Main extends Activity {
                 page.addView(v, new LinearLayout.LayoutParams(-1, dp(1)));
             }
         }
-        String engine = theme.prefs.getString("engine", Web.ENGINES[0]);
+        // tap to switch between engines and assistants without leaving the page
         TextView note = row();
-        note.setText("opens in your browser, using " + engine);
         note.setSingleLine(false);
-        note.setTextSize(13);
-        note.setTextColor(theme.dim);
+        note.setBackground(theme.pressable());
+        note.setOnClickListener(v -> chooseTarget(note));
         page.addView(note);
+        drawTarget(note);
         return page;
     }
 
-    /** Hands the address to the default browser, like xdg-open. */
+    private String target() {
+        return theme.prefs.getString("engine", Web.ENGINES[0]);
+    }
+
+    private void drawTarget(TextView note) {
+        Map<String, String> all = Targets.all(this);
+        String name = all.get(target());
+        if (name == null) name = "an app that was removed";
+        web.setHint((Targets.isEngine(target()) ? "Search the web" : "Ask") + "  \u2315");
+        note.setTextSize(14);
+        note.setTextColor(theme.dim);
+        note.setText("with " + name + "  \u25be");
+    }
+
+    private void chooseTarget(TextView note) {
+        hideKeyboard();
+        Tui menu = new Tui(this, theme, "Search with").limit(8);
+        for (Map.Entry<String, String> t : Targets.all(this).entrySet()) {
+            menu.exact((t.getKey().equals(target()) ? "(*) " : "( ) ") + t.getValue(), () -> {
+                theme.prefs.edit().putString("engine", t.getKey()).apply();
+                drawTarget(note);
+                openKeyboard(web);
+            });
+        }
+        track(menu.show());
+    }
+
+    /** To the browser (like xdg-open), or to the chosen app as shared text. */
     private void searchWeb(String typed) {
         if (typed.trim().isEmpty()) return;
-        String engine = theme.prefs.getString("engine", Web.ENGINES[0]);
         hideKeyboard();
         try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(Web.address(engine, typed)))
-                    .addCategory(Intent.CATEGORY_BROWSABLE)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        } catch (ActivityNotFoundException e) {
-            Toast.makeText(this, "No browser found: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            startActivity(Targets.send(target(), typed.trim()));
+        } catch (ActivityNotFoundException | SecurityException e) {
+            Toast.makeText(this, "Cannot send it: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
     }
 
