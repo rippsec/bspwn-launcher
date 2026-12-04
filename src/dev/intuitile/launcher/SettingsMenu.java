@@ -30,7 +30,12 @@ final class SettingsMenu {
     }
 
     /** Sections that open one at a time, seven rows on screen. */
+    private void up() {
+        open(activity.viaHomeMenu ? home() : main());
+    }
+
     Dialog main() {
+        activity.viaHomeMenu = false;
         Theme t = activity.theme;
         Tui w = new Tui(activity, t, "Settings").limit(7);
         String open = t.prefs.getString("section", "");
@@ -92,9 +97,10 @@ final class SettingsMenu {
             w.item("export settings >", () -> file(Intent.ACTION_CREATE_DOCUMENT, EXPORT));
             w.item("import settings >", () -> file(Intent.ACTION_OPEN_DOCUMENT, IMPORT));
         }
-        // back to the menu of a long press, which only blank spaces have
-        if (activity.onBlankSpace()) w.item("[ back ]", () -> open(home()));
-        w.item("[ close ]", () -> {});
+        // to the long press menu on blank spaces; elsewhere there is nothing before
+        w.item("[ back ]", () -> {
+            if (activity.onBlankSpace()) open(home());
+        });
         return w.show();
     }
 
@@ -136,7 +142,7 @@ final class SettingsMenu {
                 toast("Import failed: " + e.getMessage());
             }
         });
-        w.item("cancel", () -> {});
+        w.item("< back", () -> open(main()));
         open(w.show());
     }
 
@@ -154,6 +160,7 @@ final class SettingsMenu {
     /** What a long press on the home screen offers. */
     Dialog home() {
         String here = activity.currentSpace();
+        activity.viaHomeMenu = true;
         Tui w = new Tui(activity, activity.theme, here);
         w.item("widgets here >", () -> open(widgetsOf(here)));
         w.item("new space >", () -> open(newSpace()));
@@ -163,7 +170,7 @@ final class SettingsMenu {
         w.item("lines & frames >", () -> open(lines()));
         w.item("all settings >", () -> open(main()));
         w.item("font >", () -> open(choose("font", "Font", Theme.FONTS)));
-        w.item("[ close ]", () -> {});
+        w.item("[ back ]", () -> {});
         return w.show();
     }
 
@@ -188,7 +195,7 @@ final class SettingsMenu {
         }
         if (l.spaces.size() > 1) w.item("reorder >", () -> open(arrangeSpaces()));
         w.item("[+] new space >", () -> open(newSpace()));
-        w.item("< back", () -> open(main()));
+        w.item("< back", this::up);
         return w.show();
     }
 
@@ -306,7 +313,8 @@ final class SettingsMenu {
             save(now, "widgets:" + name, name);
         });
         if (s.widgets.size() > 1) w.item("order >", () -> open(order(name)));
-        w.item("[ done ]", () -> {});
+        w.item("< back", () -> open(activity.viaHomeMenu && name.equals(activity.currentSpace())
+                ? home() : space(name)));
         return w.show();
     }
 
@@ -352,11 +360,11 @@ final class SettingsMenu {
 
     /**
      * Shows a window whose changes are saved as they happen. The screen is rebuilt
-     * once, when it closes; "[ done ]" then returns to the window named "back".
+     * once, when it closes; "< back" then returns to the window named "back".
      */
     private Dialog lasting(Tui w, boolean[] changed, String back, String space) {
         boolean[] done = {false};
-        w.item("[ done ]", () -> done[0] = true);
+        w.item("< back", () -> done[0] = true);
         Dialog d = w.show();
         d.setOnDismissListener(x -> {
             if (activity.isDestroyed()) return;
@@ -375,7 +383,7 @@ final class SettingsMenu {
         toggle(w, "pinnedFrame", "frame around pinned apps", true, "lines");
         toggle(w, "pinnedLines", "lines between pinned apps", true, "lines");
         toggle(w, "listLines", "lines in the app list", false, "lines");
-        w.item("< back", () -> open(main()));
+        w.item("< back", this::up);
         return w.show();
     }
 
@@ -388,7 +396,7 @@ final class SettingsMenu {
                 apply("web");
             });
         }
-        w.item("< back", () -> open(main()));
+        w.item("< back", this::up);
         return w.show();
     }
 
@@ -433,7 +441,7 @@ final class SettingsMenu {
                 apply("icons");
             });
         }
-        w.item("< back", () -> open(main()));
+        w.item("< back", this::up);
         return w.show();
     }
 
@@ -448,7 +456,7 @@ final class SettingsMenu {
             });
         }
         if (key.equals("backing")) w.note("Helps on busy or light wallpapers.");
-        w.item("< back", () -> open(main()));
+        w.item("< back", this::up);
         return w.show();
     }
 
@@ -464,7 +472,7 @@ final class SettingsMenu {
             });
         }
         w.note("Marks stay until the app is opened.");
-        w.item("< back", () -> open(main()));
+        w.item("< back", this::up);
         return w.show();
     }
 
@@ -491,7 +499,7 @@ final class SettingsMenu {
             });
         }
         if (!own.names().isEmpty()) w.item("delete a saved theme >", () -> open(delete()));
-        w.item("< back", () -> open(main()));
+        w.item("< back", this::up);
         return w.show();
     }
 
@@ -507,7 +515,7 @@ final class SettingsMenu {
         w.note("You changed colours and have not saved them.");
         w.item("save them first >", () -> open(saveAs(saved().nextName(), next)));
         w.item("discard and switch", () -> use(next));
-        w.item("cancel", () -> open(themes()));
+        w.item("< back", () -> open(themes()));
         return w.show();
     }
 
@@ -529,7 +537,7 @@ final class SettingsMenu {
             toast("Saved as " + name);
             use(next == null ? name : next);
         });
-        w.item("cancel", () -> open(next == null ? colours() : themes()));
+        w.item("< back", () -> open(next == null ? colours() : themes()));
         return w.show();
     }
 
@@ -559,7 +567,7 @@ final class SettingsMenu {
             edit.putString("saved", own.text()).apply();
             apply("themes");
         });
-        w.item("cancel", () -> open(delete()));
+        w.item("< back", () -> open(delete()));
         return w.show();
     }
 
@@ -575,7 +583,7 @@ final class SettingsMenu {
         } else {
             w.note("Change a colour to save your own theme.");
         }
-        w.item("< back", () -> open(main()));
+        w.item("< back", this::up);
         return w.show();
     }
 
@@ -636,7 +644,7 @@ final class SettingsMenu {
                 apply("wallpaper");
             });
         }
-        w.item("< back", () -> open(main()));
+        w.item("< back", this::up);
         return w.show();
     }
 
@@ -658,7 +666,7 @@ final class SettingsMenu {
         w.note("You have changed colours that are not saved.");
         w.item("save them first >", () -> open(saveAs(saved().nextName(), null)));
         w.item("replace them", this::fromPicture);
-        w.item("cancel", () -> open(wallpaper()));
+        w.item("< back", () -> open(wallpaper()));
         return w.show();
     }
 
@@ -714,7 +722,7 @@ final class SettingsMenu {
                 apply("widgets");
             });
         }
-        w.item("< back", () -> open(main()));
+        w.item("< back", this::up);
         return w.show();
     }
 

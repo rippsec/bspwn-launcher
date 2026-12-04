@@ -141,6 +141,8 @@ public final class Main extends Activity {
     private LinearLayout pinned;
     private Sliders sliders;
     Layout layout;
+    /** Whether the settings window in use was reached from the home screen menu. */
+    boolean viaHomeMenu;
     private Widgets widgets;
     private SketchView preview;
     /** Set while one of our own screens (or a widget's setup) covers the launcher. */
@@ -616,7 +618,7 @@ public final class Main extends Activity {
             theme.prefs.edit().putString("layout", layout.text()).apply();
             rebuild(null, space.name);
         });
-        w.item("[ done ]", () -> rebuild(null, space.name));
+        w.item("[ back ]", () -> rebuild(null, space.name));
         track(w.atBottom().show());
     }
 
@@ -733,6 +735,13 @@ public final class Main extends Activity {
             pad.invalidate();
             pad.changed.run();
         });
+        TextView redo = tool(tools, Format.glyph(984142), "Redo");
+        redo.setOnClickListener(v -> {
+            pad.drawing.redo();
+            pad.invalidate();
+            pad.changed.run();
+        });
+        View[] editing = {tool, eraser, tools.getChildAt(2), redo};
         LinearLayout.LayoutParams canvas = new LinearLayout.LayoutParams(-1, sketchHeight());
         LinearLayout book = new LinearLayout(this);
         TextView lock = tool(book, "", "Lock");
@@ -741,6 +750,11 @@ public final class Main extends Activity {
             lock.setText(Format.glyph(pad.locked ? 983870 : 987078));
             lock.setContentDescription(pad.locked ? "Unlock drawing" : "Lock drawing");
             theme.mark(lock, pad.locked);
+            // locked means read only: no drawing, erasing, undo or redo
+            for (View button : editing) {
+                button.setEnabled(!pad.locked);
+                button.setAlpha(pad.locked ? 0.3f : 1f);
+            }
         };
         lock.setOnClickListener(v -> {
             theme.prefs.edit().putBoolean("sketchLocked", !pad.locked).apply();
@@ -929,7 +943,7 @@ public final class Main extends Activity {
             theme.prefs.edit().putBoolean("doubleTap", false).apply();
             recreate();
         });
-        w.item("[ close ]", () -> {});
+        w.item("[ back ]", () -> {});
         track(w.show());
     }
 
@@ -1243,7 +1257,7 @@ public final class Main extends Activity {
     }
 
     /** An empty name goes back to the automatic one. */
-    private void rename(App app) {
+    private void rename(App app, boolean onHome) {
         Tui w = new Tui(this, theme, "Rename " + app.original);
         w.input(app.label, "empty = original", text -> {
             if (text.isEmpty()) renames.edit().remove(app.id).apply();
@@ -1252,7 +1266,7 @@ public final class Main extends Activity {
             refilter();
             drawPins();
         });
-        w.item("[x] cancel", () -> {});
+        w.item("[ back ]", () -> appMenu(app, onHome));
         track(w.show());
     }
 
@@ -1490,7 +1504,7 @@ public final class Main extends Activity {
                 w.item("mark all as read", () -> MediaAccess.clearAll(this));
             }
         }
-        w.item("[ close ]", () -> {});
+        w.item("[ back ]", () -> {});
         track(w.show());
     }
 
@@ -1523,10 +1537,10 @@ public final class Main extends Activity {
             menu.item("[=] this widget >", () -> widgetMenu(box, "pinned"));
         }
         menu.item(pins.has(app.id) ? "[-] unpin" : "[+] pin to home", () -> togglePin(app));
-        menu.item("[r] rename", () -> rename(app));
+        menu.item("[r] rename", () -> rename(app, onHome));
         menu.item("[i] app info", () -> appInfo(app));
         if (removable(app)) menu.item("[!] uninstall", () -> uninstall(app));
-        menu.item("[x] cancel", () -> {});
+        menu.item("[ back ]", () -> {});
         track(menu.show());
     }
 
@@ -1544,7 +1558,7 @@ public final class Main extends Activity {
                 savePins();
             }
         });
-        w.item("[ done ]", () -> {});
+        w.item("[ back ]", () -> {});
         track(w.show());
     }
 

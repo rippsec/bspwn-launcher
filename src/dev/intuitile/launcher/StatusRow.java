@@ -348,7 +348,7 @@ final class StatusRow extends LinearLayout {
                 .note("A city is sent to open-meteo.com to look up the weather.")
                 .input(prefs.getString("city", ""), "city name", this::findCity)
                 .item("[@] use my location", this::useLocation)
-                .item("[x] cancel", () -> {})
+                .item("[ back ]", () -> {})
                 .show();
     }
 

@@ -116,7 +116,7 @@ final class Notebook {
             w.note("or save as a new one:");
         }
         askName(w, Pages.nextName(names()), then);
-        w.item("cancel", () -> {});
+        w.item("< back", () -> {});
         w.show();
     }
 
@@ -128,7 +128,7 @@ final class Notebook {
                 toast(refusal);
                 Tui again = new Tui(context, theme, "Save sketch");
                 askName(again, name, then);
-                again.item("cancel", () -> {});
+                again.item("< back", () -> {});
                 again.show();
                 return;
             }
@@ -156,7 +156,7 @@ final class Notebook {
             }));
         }
         if (!all.isEmpty()) w.item("delete a sketch >", this::delete);
-        w.item("[ close ]", () -> {});
+        w.item("< back", () -> {});
         w.show();
     }
 
@@ -169,7 +169,7 @@ final class Notebook {
         new Tui(context, theme, "Save this page first?")
                 .item("save it >", () -> save(action))
                 .item("discard it", action)
-                .item("cancel", () -> {})
+                .item("< back", () -> {})
                 .show();
     }
 

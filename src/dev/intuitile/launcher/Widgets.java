@@ -134,7 +134,7 @@ final class Widgets {
                 list.show();
             });
         }
-        w.item("[ close ]", () -> {});
+        w.item("< back", () -> new SettingsMenu((Main) activity).show("widgets:" + space));
         w.show();
     }
 

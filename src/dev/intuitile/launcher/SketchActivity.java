@@ -123,7 +123,7 @@ public final class SketchActivity extends Activity {
                 .item("yes, clear it", () -> change(() -> {
                     while (!pad.drawing.strokes.isEmpty()) pad.drawing.undo();
                 }))
-                .item("cancel", () -> {})
+                .item("< back", () -> {})
                 .show());
         Notebook notebook = new Notebook(this, theme, new Notebook.Page() {
             @Override public Drawing get() { return pad.drawing; }
