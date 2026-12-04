@@ -125,7 +125,15 @@ public final class SketchActivity extends Activity {
                 }))
                 .item("cancel", () -> {})
                 .show());
-        button(actions, Format.glyph(983443), "Save PNG", v -> export());
+        Notebook notebook = new Notebook(this, theme, new Notebook.Page() {
+            @Override public Drawing get() { return pad.drawing; }
+            @Override public void set(Drawing drawing) {
+                change(() -> pad.drawing = drawing);
+            }
+        });
+        button(actions, Format.glyph(983443), "Save to notebook", v -> notebook.save());
+        button(actions, Format.glyph(985134), "Open notebook", v -> notebook.open());
+        button(actions, Format.glyph(985462), "Save PNG", v -> export());
         button(actions, Format.glyph(983340), "Done", v -> finish());
         root.addView(actions);
         setContentView(root);

@@ -597,8 +597,31 @@ public final class Main extends Activity {
             pad.changed.run();
         });
         LinearLayout.LayoutParams canvas = new LinearLayout.LayoutParams(-1, sketchHeight());
-        TextView smaller = tool(tools, Format.glyph(983924), "Smaller");
-        TextView larger = tool(tools, Format.glyph(984085), "Larger");
+        LinearLayout book = new LinearLayout(this);
+        TextView lock = tool(book, "", "Lock");
+        Runnable locking = () -> {
+            pad.locked = theme.prefs.getBoolean("sketchLocked", false);
+            lock.setText(Format.glyph(pad.locked ? 983870 : 987078));
+            lock.setContentDescription(pad.locked ? "Unlock drawing" : "Lock drawing");
+            theme.mark(lock, pad.locked);
+        };
+        lock.setOnClickListener(v -> {
+            theme.prefs.edit().putBoolean("sketchLocked", !pad.locked).apply();
+            locking.run();
+        });
+        locking.run();
+        Notebook notebook = new Notebook(this, theme, new Notebook.Page() {
+            @Override public Drawing get() { return pad.drawing; }
+            @Override public void set(Drawing drawing) {
+                pad.drawing = drawing;
+                pad.invalidate();
+                pad.changed.run();
+            }
+        });
+        tool(book, Format.glyph(983443), "Save to notebook").setOnClickListener(v -> notebook.save());
+        tool(book, Format.glyph(985134), "Open notebook").setOnClickListener(v -> notebook.open());
+        TextView smaller = tool(book, Format.glyph(983924), "Smaller");
+        TextView larger = tool(book, Format.glyph(984085), "Larger");
         View.OnClickListener resize = v -> {
             int height = sketchHeight() + dp(v == larger ? 50 : -50);
             int most = getResources().getDisplayMetrics().heightPixels - dp(200);
@@ -609,11 +632,12 @@ public final class Main extends Activity {
         };
         smaller.setOnClickListener(resize);
         larger.setOnClickListener(resize);
-        tool(tools, Format.glyph(983699), "Full screen").setOnClickListener(v -> {
+        tool(book, Format.glyph(983699), "Full screen").setOnClickListener(v -> {
             stay = true;
             startActivity(new Intent(this, SketchActivity.class));
         });
         box.addView(tools);
+        box.addView(book);
         View rule = new View(this);
         rule.setBackgroundColor(theme.line);
         box.addView(rule, new LinearLayout.LayoutParams(-1, dp(1)));

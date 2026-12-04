@@ -17,6 +17,8 @@ final class SketchView extends View {
     int colour;
     float width = 0.006f;
     Runnable changed;
+    /** Ignores touches, so that swipes over the sketch change page. */
+    boolean locked;
 
     /** The icon-font symbol of a drawing tool, in the order of Drawing.TOOLS. */
     static String icon(String tool) {
@@ -83,7 +85,7 @@ final class SketchView extends View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
-        if (tool == null) return super.onTouchEvent(e);
+        if (tool == null || locked) return super.onTouchEvent(e);
         boolean pen = e.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS;
         stylus |= pen;
         if (stylus && !pen) return true;
