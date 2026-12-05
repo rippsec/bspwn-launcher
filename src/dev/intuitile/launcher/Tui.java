@@ -74,6 +74,8 @@ final class Tui {
             }
         };
         scroll.addView(rows);
+        // or typing Go in a field leaves a grey wash over the rows
+        if (android.os.Build.VERSION.SDK_INT >= 26) scroll.setDefaultFocusHighlightEnabled(false);
         // the rows give up height first, so the back button is always on screen
         frame.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         ((LinearLayout.LayoutParams) scroll.getLayoutParams()).height = -2;
