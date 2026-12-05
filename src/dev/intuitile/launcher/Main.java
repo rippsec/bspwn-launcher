@@ -212,7 +212,7 @@ public final class Main extends Activity {
         dots.setGravity(Gravity.CENTER);
         dots.setPadding(0, dp(8), 0, dp(12));
         // GONE, not INVISIBLE: an unseen row would leave an unshaded strip of wallpaper
-        dots.setVisibility(theme.on("dots") ? View.VISIBLE : View.GONE);
+        dots.setVisibility(theme.on("dots") && !focused() ? View.VISIBLE : View.GONE);
         root.addView(dots);
         below = new View(this);
         root.addView(below, new LinearLayout.LayoutParams(-1, 0));
@@ -276,6 +276,11 @@ public final class Main extends Activity {
         pinned = null;
         preview = null;
         homeView = null;
+        if (focused()) {
+            homeView = focusPage();
+            pager.addView(homeView);
+            return;
+        }
         View firstBlank = null;
         for (Layout.Space s : layout.spaces) {
             if (s.kind.equals(Layout.WORK)) continue; // added once work apps are known
@@ -287,6 +292,36 @@ public final class Main extends Activity {
             if (firstBlank == null && s.kind.equals(Layout.BLANK)) firstBlank = page;
         }
         if (homeView == null) homeView = firstBlank;
+    }
+
+    private boolean focused() {
+        return theme.prefs.getBoolean("focus", false);
+    }
+
+    /**
+     * Focus mode: the only page there is. Time, status and the way out; no apps,
+     * no notifications, no other widgets, and no menus that lead to them.
+     */
+    private View focusPage() {
+        LinearLayout page = column();
+        page.setPadding(dp(32), dp(12), dp(32), dp(12));
+        page.setGravity(Gravity.CENTER);
+        page.addView(widget("clock"), new LinearLayout.LayoutParams(-1, -2));
+        View line = widget("status");
+        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-1, -2);
+        gap.topMargin = dp(12);
+        page.addView(line, gap);
+        TextView exit = button("[ exit focus ]");
+        exit.setOnClickListener(v -> {
+            theme.prefs.edit().putBoolean("focus", false).apply();
+            rebuild(null, null);
+        });
+        LinearLayout.LayoutParams far = new LinearLayout.LayoutParams(-1, -2);
+        far.topMargin = dp(96);
+        page.addView(exit, far);
+        doubleTapLocks(page);
+        page.setTag(new Layout.Space(Layout.BLANK, "focus"));
+        return page;
     }
 
     private Layout.Space space(int page) {
@@ -1026,6 +1061,7 @@ public final class Main extends Activity {
     /** The work page exists only while there are work apps. */
     /** The work page exists only while there are work apps. */
     private void syncWorkPage() {
+        if (focused()) return;
         boolean wanted = false;
         for (App a : apps) wanted |= a.work;
         int index = 0;
@@ -1215,7 +1251,7 @@ public final class Main extends Activity {
     private void remark() {
         refilter();
         if (pins != null) drawPins();
-        if (tray != null) tray.unread(unread(null).size());
+        if (tray != null) tray.unread(focused() ? 0 : unread(null).size());
         if (homeNotices != null) {
             boolean any = !unread(null).isEmpty();
             drawHeading(homeNotices, any, any ? "Notifications *" : "No Notifications");

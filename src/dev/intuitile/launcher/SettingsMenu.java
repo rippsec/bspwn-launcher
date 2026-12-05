@@ -177,6 +177,7 @@ final class SettingsMenu {
         e.add(new Entry("spaces", "home screen workspace page add remove order rename", () -> open(spaces())));
         e.add(new Entry("show / hide", "home screen clock date battery weather lamp page dots", () -> open(widgets())));
         e.add(new Entry("indicator order", "home screen battery weather lamp arrange", () -> open(arrange("main"))));
+        e.add(new Entry("focus mode", "privacy hide apps notifications", this::focus));
         e.add(new Entry("clock", "seconds next alarm time date widget", () -> open(widgetSettings("clock"))));
         e.add(new Entry("audio icons", "home screen media music buttons", () -> section("home screen")));
         e.add(new Entry("fullscreen", "home screen status bar line tray", () -> section("home screen")));
@@ -279,6 +280,7 @@ final class SettingsMenu {
         String here = activity.currentSpace();
         activity.viaHomeMenu = true;
         Tui w = new Tui(activity, activity.theme, here);
+        w.item("focus mode", this::focus);
         w.item("widgets here >", () -> open(widgetsOf(here)));
         w.item("new space >", () -> open(newSpace()));
         w.item("spaces >", () -> open(spaces()));
@@ -289,6 +291,12 @@ final class SettingsMenu {
         w.item("font >", () -> open(choose("font", "Font", Theme.FONTS)));
         w.item("[ back ]", () -> {});
         return w.show();
+    }
+
+    /** Hides apps and notifications until "exit focus" is tapped. */
+    private void focus() {
+        activity.theme.prefs.edit().putBoolean("focus", true).apply();
+        apply(null);
     }
 
     private Layout layout() {

@@ -26,7 +26,7 @@ status line in fullscreen mode, backup and restore.
 | Bottom transparency | Reproduce from a screenshot, then fix in the insets and shade code | Needs the exact screen | S |
 | Status line position | Done: can sit under Android's status bar (with fullscreen off) | | |
 | Animations off by default | Pager snaps instantly; dialog window animations removed; setting to turn on | Swiping must still follow the finger | S |
-| Focus mode | For privacy: a toggle that hides app lists, pinned apps and notification marks, showing only clock and status line | An obvious way out; whether leaving it needs the screen lock | S |
+| Focus mode | Done: hold an empty spot; only clock and status row until *exit focus*, no screen lock | | |
 | Scrollable pinned box | Remove the limit of 6; fixed height with its own scrolling, height set from the hold panel | Scroll inside a scrolling page | S |
 | Clock: seconds, next alarm | Done: both off by default, in the clock's hold panel | | |
 | World clock | `TextClock.setTimeZone`, pick zones from a searchable list | | S |
