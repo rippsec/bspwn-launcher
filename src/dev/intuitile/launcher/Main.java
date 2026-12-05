@@ -1,6 +1,7 @@
 package dev.intuitile.launcher;
 
 import android.app.Activity;
+import android.app.AlarmManager;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
@@ -152,6 +153,7 @@ public final class Main extends Activity {
     private View below;
     private boolean fullscreen;
     private TextView homeNotices;
+    private TextView nextAlarm;
     private TextView dots;
 
     private final LauncherApps.Callback packages = new LauncherApps.Callback() {
@@ -267,6 +269,7 @@ public final class Main extends Activity {
     private void buildPages() {
         web = null;
         homeNotices = null;
+        nextAlarm = null;
         sliders = null;
         status = null;
         media = null;
@@ -421,6 +424,7 @@ public final class Main extends Activity {
     @Override protected void onStart() {
         super.onStart();
         stay = false;
+        drawAlarm();
         if (status != null) status.start();
         if (sliders != null) sliders.start();
         widgets.start();
@@ -611,7 +615,9 @@ public final class Main extends Activity {
         w.again("[-] smaller", () -> step(box, name, -1));
         w.again("[^] move up", () -> shiftOnScreen(box, name, -1));
         w.again("[v] move down", () -> shiftOnScreen(box, name, 1));
-        if (name.equals("status") && theme.on("weather")) w.item("weather place >", this::askPlace);
+        if (SettingsMenu.hasSettings(name)) {
+            w.item("settings >", () -> new SettingsMenu(this).show("widget:" + name));
+        }
         w.item("[x] remove", () -> {
             layout.take(name);
             theme.prefs.edit().putString("layout", layout.text()).apply();
@@ -619,6 +625,18 @@ public final class Main extends Activity {
         });
         w.item("[ back ]", () -> rebuild(null, space.name));
         track(w.atBottom().show());
+    }
+
+    /** The hold panel of a widget, found again after the screen was rebuilt. */
+    void widgetPanel(String name) {
+        Layout.Space space = layout.where(name);
+        if (space == null) return;
+        for (int i = 0; i < pager.getChildCount(); i++) {
+            View page = pager.getChildAt(i);
+            if (page.getTag() != space) continue;
+            View box = page.findViewWithTag(name);
+            if (box instanceof HoldBox) widgetMenu((HoldBox) box, name);
+        }
     }
 
     private View widget(String name) {
@@ -650,8 +668,18 @@ public final class Main extends Activity {
             case "clock":
                 LinearLayout time = new LinearLayout(this);
                 time.setOrientation(LinearLayout.VERTICAL);
-                if (theme.on("clock")) time.addView(clock("HH:mm", "h:mm", 56, theme.fg));
+                boolean seconds = theme.prefs.getBoolean("clockSeconds", false);
+                if (theme.on("clock")) {
+                    time.addView(clock(seconds ? "HH:mm:ss" : "HH:mm", seconds ? "h:mm:ss" : "h:mm",
+                            56, theme.fg));
+                }
                 if (theme.on("date")) time.addView(clock("EEE, MMM d", "EEE, MMM d", 16, theme.dim));
+                if (theme.prefs.getBoolean("nextAlarm", false)) {
+                    nextAlarm = text("", 14, theme.dim);
+                    nextAlarm.setGravity(Gravity.CENTER);
+                    drawAlarm();
+                    time.addView(nextAlarm);
+                }
                 time.setBackground(theme.widgetBox());
                 time.setPadding(0, dp(4), 0, dp(8));
                 time.setContentDescription("Open the clock app");
@@ -708,6 +736,16 @@ public final class Main extends Activity {
         } catch (ActivityNotFoundException | SecurityException e) {
             Toast.makeText(this, "No clock app found: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
+    }
+
+    /** The time of the next alarm, as set in any clock app. Needs no permission. */
+    private void drawAlarm() {
+        if (nextAlarm == null) return;
+        AlarmManager.AlarmClockInfo next =
+                ((AlarmManager) getSystemService(ALARM_SERVICE)).getNextAlarmClock();
+        String format = android.text.format.DateFormat.is24HourFormat(this) ? "EEE HH:mm" : "EEE h:mm a";
+        nextAlarm.setText(next == null ? "no alarm"
+                : "alarm " + android.text.format.DateFormat.format(format, next.getTriggerTime()));
     }
 
     /** A one line widget that does something when tapped. */

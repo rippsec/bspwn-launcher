@@ -9,8 +9,9 @@ Plain Java, no libraries, no background work of its own. Android 5.0 or newer.
 - **Spaces:** the screens you swipe between. Add blank ones, rename, reorder or delete them and pick which is
   home (hold an empty spot). Widgets (notifications, sliders, clock, status row, media, pinned apps, and
   buttons that open the app or work list) can be placed in any blank space. Search, apps and work are spaces too.
-- Tapping the clock opens the default clock app.
+- Tapping the clock opens the default clock app. It can also show seconds and the next alarm (both off by default).
 - **Hold a widget** to make it bigger or smaller, move it up or down, or remove it; changes show as you tap.
+  The clock, status row, media and pinned apps also offer their own *settings* there.
   Widgets are evenly spaced; add **gap** widgets (as many as you like) where you want more room.
 - **Android widgets** of installed apps can be placed in blank spaces (*Widgets here*, *Android widget*).
 - **Sketch pad** widget (draw right in the space, with its own eraser button, resize it by holding its buttons, or go full screen. The sketch in a space starts locked: read only, so nothing draws or erases (tap the padlock), and a

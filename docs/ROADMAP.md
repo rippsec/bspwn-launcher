@@ -22,13 +22,13 @@ status line in fullscreen mode, backup and restore.
 | Split `Main.java` | Done: sketch widget and web page. Next: app lists, widget panel, notifications | Check every screen afterwards | M |
 | Menu navigation | Done: a fixed, highlighted *back* on every window. Next: the system Back key also returns one level | | S |
 | Settings organisation | Done: search over all entries. Next: a full screen list instead of a small window | Settings rebuild the screen on change | M |
-| Hold a widget: its settings too | Add a per-widget section to the hold panel: media (button style, parts), clock (format, seconds), status (order, weather place), sketch | Keep the panel short | S |
+| Hold a widget: its settings too | Done: clock, status, media, pinned apps. Next: more per widget as they gain options | | |
 | Bottom transparency | Reproduce from a screenshot, then fix in the insets and shade code | Needs the exact screen | S |
 | Status line position | Done: can sit under Android's status bar (with fullscreen off) | | |
 | Animations off by default | Pager snaps instantly; dialog window animations removed; setting to turn on | Swiping must still follow the finger | S |
 | Focus mode | For privacy: a toggle that hides app lists, pinned apps and notification marks, showing only clock and status line | An obvious way out; whether leaving it needs the screen lock | S |
 | Scrollable pinned box | Remove the limit of 6; fixed height with its own scrolling, height set from the hold panel | Scroll inside a scrolling page | S |
-| Clock: seconds, next alarm | `TextClock` format `HH:mm:ss`; `AlarmManager.getNextAlarmClock()` (no permission) | Seconds redraw every second, so off by default | S |
+| Clock: seconds, next alarm | Done: both off by default, in the clock's hold panel | | |
 | World clock | `TextClock.setTimeZone`, pick zones from a searchable list | | S |
 
 ## Phase 2: window look (bspwm and retro)

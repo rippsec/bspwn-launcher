@@ -59,14 +59,9 @@ final class SettingsMenu {
         if (section(w, open, "home screen")) {
             w.item("spaces ......... >", () -> open(spaces()));
             w.item("show / hide .... >", () -> open(widgets()));
-            w.item("indicator order  >", () -> open(arrange()));
-            String icons = t.prefs.getString("mediaIcons", MEDIA_ICONS[0]);
-            w.item("audio icons .... " + Palette.title(icons), () -> {
-                int next = 0;
-                for (int i = 0; i < MEDIA_ICONS.length; i++) {
-                    if (MEDIA_ICONS[i].equals(icons)) next = (i + 1) % MEDIA_ICONS.length;
-                }
-                t.prefs.edit().putString("mediaIcons", MEDIA_ICONS[next]).apply();
+            w.item("indicator order  >", () -> open(arrange("main")));
+            w.item("audio icons .... " + Palette.title(mediaIcons()), () -> {
+                nextMediaIcons();
                 apply("main");
             });
             boolean full = t.prefs.getBoolean("fullscreen", false);
@@ -181,7 +176,8 @@ final class SettingsMenu {
         e.add(new Entry("lines & frames", "look border divider widgets pinned", () -> open(lines())));
         e.add(new Entry("spaces", "home screen workspace page add remove order rename", () -> open(spaces())));
         e.add(new Entry("show / hide", "home screen clock date battery weather lamp page dots", () -> open(widgets())));
-        e.add(new Entry("indicator order", "home screen battery weather lamp arrange", () -> open(arrange())));
+        e.add(new Entry("indicator order", "home screen battery weather lamp arrange", () -> open(arrange("main"))));
+        e.add(new Entry("clock", "seconds next alarm time date widget", () -> open(widgetSettings("clock"))));
         e.add(new Entry("audio icons", "home screen media music buttons", () -> section("home screen")));
         e.add(new Entry("fullscreen", "home screen status bar line tray", () -> section("home screen")));
         e.add(new Entry("status line", "home screen bar tray below fullscreen", () -> section("home screen")));
@@ -529,7 +525,55 @@ final class SettingsMenu {
         });
     }
 
-    private Dialog arrange() {
+    /** Whether the hold panel of this widget offers settings of its own. */
+    static boolean hasSettings(String name) {
+        return name.equals("clock") || name.equals("status") || name.equals("media")
+                || name.equals("pinned");
+    }
+
+    /** The settings that belong to one widget, reached by holding it. */
+    private Dialog widgetSettings(String name) {
+        String here = "widget:" + name;
+        Tui w = new Tui(activity, activity.theme, Palette.title(name));
+        switch (name) {
+            case "clock":
+                toggle(w, "clock", "time", true, here);
+                toggle(w, "clockSeconds", "seconds", false, here);
+                toggle(w, "date", "date", true, here);
+                toggle(w, "nextAlarm", "next alarm", false, here);
+                break;
+            case "status":
+                toggle(w, "battery", "battery", true, here);
+                toggle(w, "weather", "weather", true, here);
+                toggle(w, "lamp", "lamp", true, here);
+                w.item("indicator order >", () -> open(arrange(here)));
+                if (activity.theme.on("weather")) w.item("weather place >", activity::askPlace);
+                break;
+            case "media":
+                w.item("audio icons .... " + Palette.title(mediaIcons()), () -> {
+                    nextMediaIcons();
+                    apply(here);
+                });
+                break;
+            default:
+                toggle(w, "pinnedFrame", "frame", true, here);
+                toggle(w, "pinnedLines", "lines between apps", true, here);
+        }
+        w.item("< back", () -> activity.widgetPanel(name));
+        return w.show();
+    }
+
+    private String mediaIcons() {
+        return activity.theme.prefs.getString("mediaIcons", MEDIA_ICONS[0]);
+    }
+
+    private void nextMediaIcons() {
+        int at = Arrays.asList(MEDIA_ICONS).indexOf(mediaIcons());
+        activity.theme.prefs.edit()
+                .putString("mediaIcons", MEDIA_ICONS[(at + 1) % MEDIA_ICONS.length]).apply();
+    }
+
+    private Dialog arrange(String back) {
         boolean[] changed = {false};
         Tui w = new Tui(activity, activity.theme, "Indicator order");
         w.note("Top is the leftmost.");
@@ -545,7 +589,7 @@ final class SettingsMenu {
                 changed[0] = true;
             }
         });
-        return lasting(w, changed, "main", activity.currentSpace());
+        return lasting(w, changed, back, activity.currentSpace());
     }
 
     private Pins indicators() {
@@ -865,7 +909,8 @@ final class SettingsMenu {
             case "font": open(choose("font", "Font", Theme.FONTS)); break;
             case "backing": open(choose("backing", "Text style", Theme.BACKINGS)); break;
             case "icons": open(appIcons()); break;
-            case "arrange": open(arrange()); break;
+            case "arrange": open(arrange("main")); break;
+            case "widget": open(widgetSettings(space)); break;
             case "colours": open(colours()); break;
             case "wallpaper": open(wallpaper()); break;
             default: open(main());
