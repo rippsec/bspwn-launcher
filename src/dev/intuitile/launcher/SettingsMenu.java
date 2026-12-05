@@ -89,6 +89,11 @@ final class SettingsMenu {
                 t.prefs.edit().putBoolean("drawerKeyboard", !keyboard).apply();
                 apply("main");
             });
+            boolean tiled = t.prefs.getString("drawer", "full").equals("tiled");
+            w.item("app list ....... " + (tiled ? "Tiled" : "Full"), () -> {
+                t.prefs.edit().putString("drawer", tiled ? "full" : "tiled").apply();
+                apply("main");
+            });
             String appIcons = t.prefs.getString("icons", AppIcons.STYLES[0]);
             w.item("app icons ...... " + Palette.title(appIcons), () -> open(appIcons()));
             String marks = t.prefs.getString("marks", Marks.STYLES[0]);
@@ -187,6 +192,7 @@ final class SettingsMenu {
             e.add(new Entry("weather place", "city location", activity::askPlace));
         }
         e.add(new Entry("auto keyboard", "apps drawer search typing", () -> section("apps")));
+        e.add(new Entry("app list", "apps drawer tiled window fullscreen", () -> section("apps")));
         e.add(new Entry("app icons", "apps original mono symbols", () -> open(appIcons())));
         e.add(new Entry("notification marks", "apps badge counter asterisk", () -> open(marks())));
         e.add(new Entry("search with", "web engine google duckduckgo assistant ai", () -> open(webSearch())));
@@ -508,6 +514,7 @@ final class SettingsMenu {
         toggle(w, "pinnedFrame", "frame around pinned apps", true, "lines");
         toggle(w, "pinnedLines", "lines between pinned apps", true, "lines");
         toggle(w, "listLines", "lines in the app list", false, "lines");
+        w.item("colour ......... " + Palette.hex(activity.theme.line), () -> open(pick(3, "lines")));
         w.item("< back", this::up);
         return w.show();
     }
@@ -564,6 +571,11 @@ final class SettingsMenu {
                 });
                 break;
             default:
+                int rows = activity.theme.prefs.getInt("pinnedRows", 6);
+                w.item("rows shown ..... " + rows, () -> {
+                    activity.theme.prefs.edit().putInt("pinnedRows", rows >= 10 ? 3 : rows + 1).apply();
+                    apply(here);
+                });
                 toggle(w, "pinnedFrame", "frame", true, here);
                 toggle(w, "pinnedLines", "lines between apps", true, here);
         }
@@ -749,7 +761,7 @@ final class SettingsMenu {
         for (int i = 0; i < Palette.ROLES.length; i++) {
             int role = i;
             String value = Palette.hex(activity.theme.colour(role));
-            w.item(Palette.ROLES[role] + ": " + value, () -> open(pick(role)));
+            w.item(Palette.ROLES[role] + ": " + value, () -> open(pick(role, "colours")));
         }
         if (activity.theme.modified()) {
             w.item("save as theme >", () -> open(saveAs(saved().nextName(), null)));
@@ -760,32 +772,32 @@ final class SettingsMenu {
         return w.show();
     }
 
-    private Dialog pick(int role) {
+    private Dialog pick(int role, String back) {
         Tui w = new Tui(activity, activity.theme, Palette.title(Palette.ROLES[role]));
         Picker picker = new Picker(activity, activity.theme, role);
         w.view(picker);
         w.item("[ use this colour ]", () -> {
             activity.theme.prefs.edit().putInt("colour" + role, picker.colour()).apply();
-            apply("colours");
+            apply(back);
         });
-        w.item("type a hex code >", () -> open(colour(role, Palette.hex(picker.colour()))));
-        w.item("< back", () -> open(colours()));
+        w.item("type a hex code >", () -> open(colour(role, Palette.hex(picker.colour()), back)));
+        w.item("< back", () -> show(back));
         return w.show();
     }
 
-    private Dialog colour(int role, String value) {
+    private Dialog colour(int role, String value, String back) {
         Tui w = new Tui(activity, activity.theme, Palette.title(Palette.ROLES[role]));
         w.input(value, "#rrggbb", text -> {
             Integer colour = Palette.parse(text);
             if (colour == null) {
                 toast("Not a colour: use six hex digits, like #1d2024");
-                open(colour(role, text));
+                open(colour(role, text, back));
                 return;
             }
             activity.theme.prefs.edit().putInt("colour" + role, colour).apply();
-            apply("colours");
+            apply(back);
         });
-        w.item("< back", () -> open(colours()));
+        w.item("< back", () -> show(back));
         return w.show();
     }
 

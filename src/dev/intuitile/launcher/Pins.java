@@ -4,14 +4,13 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/** The pinned apps: an ordered list of at most MAX component names. */
+/** The pinned apps: an ordered list of component names, each once. */
 final class Pins {
-    static final int MAX = 6;
     private final List<String> ids = new ArrayList<>();
 
     Pins(String saved) {
         for (String id : saved.split("\n")) {
-            if (!id.isEmpty() && !ids.contains(id) && ids.size() < MAX) ids.add(id);
+            if (!id.isEmpty() && !ids.contains(id)) ids.add(id);
         }
     }
 
@@ -27,11 +26,8 @@ final class Pins {
 
     boolean has(String id) { return ids.contains(id); }
 
-    /** False when all slots are taken. */
-    boolean add(String id) {
-        if (has(id)) return true;
-        if (ids.size() >= MAX) return false;
-        return ids.add(id);
+    void add(String id) {
+        if (!has(id)) ids.add(id);
     }
 
     void remove(String id) { ids.remove(id); }

@@ -6,12 +6,13 @@ public class PinsTest {
     public static void main(String[] args) {
         Pins p = new Pins("");
         check(p.ids().isEmpty(), "empty");
-        for (int i = 0; i < Pins.MAX; i++) check(p.add("a" + i), "add " + i);
-        check(!p.add("extra"), "full");
-        check(p.add("a0") && p.ids().size() == Pins.MAX, "no duplicate");
+        for (int i = 0; i < 40; i++) p.add("a" + i);
+        check(p.ids().size() == 40, "no limit");
+        p.add("a0");
+        check(p.ids().size() == 40, "no duplicate");
         check(new Pins(p.save()).ids().equals(p.ids()), "round trip keeps order");
         p.remove("a2");
-        check(!p.has("a2") && p.add("extra"), "remove frees a slot");
+        check(!p.has("a2") && p.ids().size() == 39, "remove");
         Pins m = new Pins("a\nb\nc");
         m.move("c", -1);
         check(m.save().equals("a\nc\nb\n"), "move up");

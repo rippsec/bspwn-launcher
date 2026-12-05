@@ -20,7 +20,8 @@ Plain Java, no libraries, no background work of its own. Android 5.0 or newer.
   Imports are strictly checked and shown first. Android widgets are set up again with one tap each.
   The weather place, notification list and sketch are not included.
 - **Your own widgets:** see [docs/WIDGETS.md](docs/WIDGETS.md).
-- **Home:** clock, date, battery, weather and lamp (reorderable in settings), media controls and up to six pinned apps.
+- **Home:** clock, date, battery, weather and lamp (reorderable in settings), media controls and as many pinned apps as you like, in a box that
+  scrolls (hold it to choose how many rows show).
 - **Weather:** tap "enable weather" to allow approximate location, or long-press to type a city instead.
   Coordinates are rounded (to about 10 km from location) and sent to [Open-Meteo](https://open-meteo.com/)
   (data CC BY 4.0). It refreshes at most every 30 minutes, only while the home screen is shown.
@@ -41,9 +42,13 @@ Plain Java, no libraries, no background work of its own. Android 5.0 or newer.
   apps object to any enabled accessibility service.
 - **Brightness and volume sliders** (off by default, under widgets). Brightness needs "modify system settings"
   and switches adaptive brightness off when used.
-- **Lines & frames:** frames around the home widgets and pinned apps, and lines between apps, each optional.
+- **Lines & frames:** frames around the home widgets and pinned apps, and lines between apps, each optional,
+  in a colour you pick there.
 - **Swipe left:** every app, alphabetical, with the keyboard ready (this can be turned off). Type to filter; the keyboard's Go key opens the first match.
-- **Long-press:** a text menu to pin, unpin, rename, open app info or uninstall (Android asks to confirm); pinned apps can also be moved up and down.
+- **App list look:** full screen, or a *tiled* window with a border and the wallpaper around it. The **kb**
+  button above the list chooses whether the keyboard opens by itself.
+- **Long-press:** a text menu to pin, unpin, rename, open app info, force stop (on Android's app page; a
+  launcher may not stop apps itself) or uninstall (Android asks to confirm; preinstalled apps can be disabled); pinned apps can also be moved up and down.
 - **Settings** (gear above the app list): 18 colour themes, a colour wheel or hex codes, saving your own themes, a wallpaper that runs on behind the navigation buttons, colours taken from your wallpaper, six fonts, text styles for readability (box,
   frame, shadow, glow), wallpaper (a picture with adjustable shade, or a solid colour), which widgets
   show, the style of the audio buttons and of the notification marks.

@@ -23,11 +23,11 @@ status line in fullscreen mode, backup and restore.
 | Menu navigation | Done: a fixed, highlighted *back* on every window. Next: the system Back key also returns one level | | S |
 | Settings organisation | Done: search over all entries. Next: a full screen list instead of a small window | Settings rebuild the screen on change | M |
 | Hold a widget: its settings too | Done: clock, status, media, pinned apps. Next: more per widget as they gain options | | |
-| Bottom transparency | Reproduce from a screenshot, then fix in the insets and shade code | Needs the exact screen | S |
+| Bottom transparency | Done: Android's own navigation strip stayed visible after a rebuild | | |
 | Status line position | Done: can sit under Android's status bar (with fullscreen off) | | |
 | Animations off by default | Pager snaps instantly; dialog window animations removed; setting to turn on | Swiping must still follow the finger | S |
 | Focus mode | Done: hold an empty spot; only clock and status row until *exit focus*, no screen lock | | |
-| Scrollable pinned box | Remove the limit of 6; fixed height with its own scrolling, height set from the hold panel | Scroll inside a scrolling page | S |
+| Scrollable pinned box | Done: no limit, 3 to 10 rows shown | | |
 | Clock: seconds, next alarm | Done: both off by default, in the clock's hold panel | | |
 | World clock | `TextClock.setTimeZone`, pick zones from a searchable list | | S |
 
@@ -36,7 +36,7 @@ status line in fullscreen mode, backup and restore.
 | Item | Approach | Challenge | Effort |
 |---|---|---|---|
 | Gaps and border width | Two settings (dp) used by every box through `Theme.widgetBox()` and page padding | Replace the fixed 12 and 32 dp | S |
-| App list as a window | The drawer inside a bordered box with the configured margins | Less room when the keyboard is open | S |
+| App list as a window | Done: full or tiled. Next: margins from the gap settings | | |
 | Unicode borders | A `Drawable` that draws box characters (`┌─┐│└┘`, double, `+---+`) to fit any size | **Bundled fonts lack U+2500-259F**: add the range and draw borders with one font | M |
 | ASCII art frames and dividers | A few styles drawn for this project | Art on asciiart.eu has its own authors: do not copy it into this repository without permission | M |
 | Frutiger Aero theme | Gradients, gloss highlight, rounded boxes, as a theme style with static drawing | Real blur needs Android 12 and costs performance: leave it out | M |

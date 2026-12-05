@@ -50,13 +50,14 @@ final class Backup {
         }
         if (e.file.equals("launcher")) {
             if (e.key.equals("allFolded")) return flag(e);
-            if (e.key.equals("pins")) return e.type.equals("s") && v.length() <= 3000;
+            if (e.key.equals("pins")) return e.type.equals("s") && v.length() <= 20000;
             return e.key.equals("sort") && e.type.equals("s") && v.matches("NAME_AZ|NAME_ZA|DATE|USAGE");
         }
         if (!e.file.equals("ui")) return false;
         if (FLAGS.contains(e.key)) return flag(e);
         if (e.key.matches("colour[0-3]|wallColour")) return e.type.equals("i") && v.matches("-?\\d{1,10}");
         if (e.key.matches("size:[a-z :0-9]{1,30}")) return e.type.equals("i") && v.matches("-?\\d{1,4}");
+        if (e.key.equals("pinnedRows")) return e.type.equals("i") && v.matches("[3-9]|10");
         if (e.key.equals("sketchHeight")) return e.type.equals("i") && v.matches("\\d{2,4}");
         if (e.key.equals("shade")) return e.type.equals("i") && v.matches("[1-8]?\\d|90");
         if (!e.type.equals("s")) return false;
@@ -67,6 +68,7 @@ final class Backup {
             case "order": return v.length() <= 100;
             case "font": return v.matches("atkinson|jetbrains|terminus|tinos|0xproto|adwaita");
             case "backing": return v.matches("none|fill|frame|shadow|glow");
+            case "drawer": return v.matches("full|tiled");
             case "icons": return v.matches("off|original|mono|symbols");
             case "marks": return v.matches("star|count|bang|bang count|off");
             case "mediaIcons": return v.matches("symbols|ascii|boxed");

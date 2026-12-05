@@ -114,6 +114,7 @@ public final class Main extends Activity {
         View page;
         EditText search;
         TextView sortButton;
+        TextView keys;
         ListView list;
         BaseAdapter adapter;
         Drawer(boolean work) { this.work = work; }
@@ -617,7 +618,10 @@ public final class Main extends Activity {
             float before = factor(name);
             int now = Math.max(-3, Math.min(8, theme.prefs.getInt("size:" + name, 0) + direction));
             theme.prefs.edit().putInt("size:" + name, now).apply();
-            if (name.equals("pinned")) drawPins();
+            if (name.equals("pinned")) {
+                drawPins();
+                pinned.requestLayout();
+            }
             else scale(box.getChildAt(0), factor(name) / before);
         }
     }
@@ -805,10 +809,21 @@ public final class Main extends Activity {
         GradientDrawable box = new GradientDrawable();
         if (theme.prefs.getBoolean("pinnedFrame", true)) box.setStroke(dp(1), theme.line);
         if (theme.panel() != null) box.setColor((theme.bg & 0x00ffffff) | 0xc8000000);
-        pinned.setBackground(box);
-        pinned.setPadding(dp(1), dp(1), dp(1), dp(1));
+        ScrollView scroll = new ScrollView(this) {
+            @Override protected void onMeasure(int width, int height) {
+                int rows = theme.prefs.getInt("pinnedRows", 6);
+                int most = rows * Math.round(dp(48) * factor("pinned")) + (rows - 1) + 2 * dp(1);
+                super.onMeasure(width, MeasureSpec.makeMeasureSpec(most, MeasureSpec.AT_MOST));
+            }
+        };
+        // lets it scroll inside the page, which scrolls too; sideways swipes still change space
+        scroll.setNestedScrollingEnabled(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setBackground(box);
+        scroll.setPadding(dp(1), dp(1), dp(1), dp(1));
+        scroll.addView(pinned);
         if (pins != null) drawPins();
-        return pinned;
+        return scroll;
     }
 
     /** The apps list as a window: type to narrow it down, tap to open. */
@@ -951,6 +966,20 @@ public final class Main extends Activity {
         fold.setOnClickListener(v -> foldAll(!prefs.getBoolean("allFolded", false)));
         drawer.fold = fold;
         header.addView(fold, new LinearLayout.LayoutParams(dp(48), -1));
+        TextView keys = text("kb", 16, theme.fg);
+        keys.setGravity(Gravity.CENTER);
+        keys.setBackground(theme.pressable());
+        drawer.keys = keys;
+        drawKeys(drawer);
+        keys.setOnClickListener(v -> {
+            boolean on = !theme.prefs.getBoolean("drawerKeyboard", true);
+            theme.prefs.edit().putBoolean("drawerKeyboard", on).apply();
+            drawKeys(personal);
+            drawKeys(work);
+            if (on) openKeyboard(drawer.search);
+            else hideKeyboard();
+        });
+        header.addView(keys, new LinearLayout.LayoutParams(dp(44), -1));
         TextView gear = text(Format.glyph(0xF0493), 22, theme.fg);
         gear.setTypeface(theme.icons);
         gear.setGravity(Gravity.CENTER);
@@ -1024,8 +1053,35 @@ public final class Main extends Activity {
             @Override public void onScroll(AbsListView v, int a, int b, int c) {}
         });
         page.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
-        drawer.page = page;
-        return page;
+        drawer.page = tiled() ? window(page, above) : page;
+        return drawer.page;
+    }
+
+    private boolean tiled() {
+        return theme.prefs.getString("drawer", "full").equals("tiled");
+    }
+
+    /** The app list as a tiled window: a border, with the wallpaper around it. */
+    private View window(LinearLayout page, View topLine) {
+        topLine.setVisibility(View.GONE);
+        GradientDrawable frame = new GradientDrawable();
+        frame.setStroke(dp(2), theme.line);
+        frame.setColor(theme.scrim() != 0 ? theme.scrim() : (theme.bg & 0x00ffffff) | 0xc8000000);
+        page.setBackground(frame);
+        page.setPadding(dp(2), dp(2), dp(2), dp(2));
+        FrameLayout around = new FrameLayout(this);
+        around.setPadding(dp(12), dp(12), dp(12), dp(12));
+        around.addView(page);
+        return around;
+    }
+
+    private void drawKeys(Drawer drawer) {
+        if (drawer.keys == null) return;
+        boolean on = theme.prefs.getBoolean("drawerKeyboard", true);
+        drawer.keys.setTextColor(on ? theme.fg : theme.dim);
+        drawer.keys.getPaint().setStrikeThruText(!on);
+        drawer.keys.setContentDescription(on ? "Keyboard opens by itself" : "Keyboard stays closed");
+        drawer.keys.invalidate();
     }
 
     private void icon(TextView row, App app) {
@@ -1299,6 +1355,8 @@ public final class Main extends Activity {
             visible = !closed("all");
             d.shown.add(new Row(null, (visible ? "\u25be " : "\u25b8 ") + "Apps", "all"));
         }
+        // listed above already: do not show them a second time
+        if (open && q.isEmpty()) found.removeAll(waiting);
         String current = null;
         for (App a : found) {
             if (letters) {
@@ -1410,14 +1468,23 @@ public final class Main extends Activity {
         hideKeyboard();
         Tui menu = new Tui(this, theme, app.label);
         if (onHome && pins.ids().size() > 1) menu.item("[^] reorder pinned", this::arrangePins);
-        if (onHome && pinned != null && pinned.getParent() instanceof HoldBox) {
-            HoldBox box = (HoldBox) pinned.getParent();
+        if (onHome && pinned != null && pinned.getParent().getParent() instanceof HoldBox) {
+            HoldBox box = (HoldBox) pinned.getParent().getParent();
             menu.item("[=] this widget >", () -> widgetMenu(box, "pinned"));
         }
         menu.item(pins.has(app.id) ? "[-] unpin" : "[+] pin to home", () -> togglePin(app));
         menu.item("[r] rename", () -> rename(app, onHome));
         menu.item("[i] app info", () -> appInfo(app));
+        // only Android may stop another app: its app page has the button
+        menu.item("[!] force stop >", () -> {
+            Toast.makeText(this, "Tap Force stop on this page", Toast.LENGTH_LONG).show();
+            appInfo(app);
+        });
         if (removable(app)) menu.item("[!] uninstall", () -> uninstall(app));
+        else menu.item("[!] disable >", () -> {
+            Toast.makeText(this, "Preinstalled: it can only be disabled", Toast.LENGTH_LONG).show();
+            appInfo(app);
+        });
         menu.item("[ back ]", () -> {});
         track(menu.show());
     }
@@ -1475,7 +1542,10 @@ public final class Main extends Activity {
     private void drawPins() {
         if (pinned == null) return; // no space holds the pinned apps
         pinned.removeAllViews();
-        for (int i = 0; i < Pins.MAX; i++) {
+        // every pin, then a "+" while there is still room in the box
+        int count = pins.ids().size() < theme.prefs.getInt("pinnedRows", 6)
+                ? pins.ids().size() + 1 : pins.ids().size();
+        for (int i = 0; i < count; i++) {
             App app = i < pins.ids().size() ? find(pins.ids().get(i)) : null;
             TextView row = row();
             row.setBackground(theme.pressable());
@@ -1510,10 +1580,9 @@ public final class Main extends Activity {
         if (pins.has(app.id)) {
             pins.remove(app.id);
             message = "Unpinned " + app.label;
-        } else if (pins.add(app.id)) {
-            message = "Pinned " + app.label;
         } else {
-            message = "Home is full: unpin an app first";
+            pins.add(app.id);
+            message = "Pinned " + app.label;
         }
         savePins();
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
@@ -1566,7 +1635,10 @@ public final class Main extends Activity {
     }
 
     private void drawDots(int page) {
-        boolean plain = space(page).kind.equals(Layout.BLANK);
+        String kind = space(page).kind;
+        // a tiled app list has wallpaper around it, as a blank space does
+        boolean plain = kind.equals(Layout.BLANK)
+                || tiled() && (kind.equals(Layout.APPS) || kind.equals(Layout.WORK));
         dots.setBackgroundColor(plain ? 0 : theme.scrim());
         if (tray != null) tray.setBackgroundColor(plain ? 0 : theme.scrim());
         below.setBackgroundColor(plain ? 0 : theme.scrim());
